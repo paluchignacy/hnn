@@ -1,93 +1,267 @@
-# HNN
+# Hamiltonian Neural Networks (HNN)
 
+A physics-informed neural network framework for learning Hamiltonian dynamics of charged particles in electromagnetic fields.
 
+## Overview
 
-## Getting started
+This project implements **Hamiltonian Neural Networks** - a deep learning approach that leverages automatic differentiation to discover conserved Hamiltonian structure from trajectory data. The network learns to predict the total energy (Hamiltonian) of a system, from which physical equations of motion are automatically derived.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+### Key Features
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- **Physics-Informed Learning**: Network explicitly enforces Hamiltonian structure through automatic differentiation
+- **Electromagnetic Dynamics**: Simulates charged particle motion in uniform electric (E) and magnetic (B) fields
+- **Canonical Coordinates**: Works with generalized coordinates (q) and canonical momenta (p_can)
+- **High-Precision Integration**: Uses RK45 solver for trajectory generation and validation
+- **Comprehensive Loss Functions**: Multi-component training with dynamics, Hamiltonian, and direction losses
+- **Result Tracking**: SQLite database for experiment logging and hyperparameter optimization
 
-## Add your files
+## Physics Background
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### Hamiltonian Formulation
 
+The system uses the Hamiltonian formulation for a charged particle in electromagnetic fields:
+
+$$H(q, p_{can}) = \frac{(p_{can} - q\mathbf{A}(q))^2}{2m} + q\phi(q)$$
+
+where:
+- $q$ = position coordinates [x, y, z]
+- $p_{can}$ = canonical momentum
+- $\mathbf{A}(q)$ = vector potential (symmetric gauge: $\mathbf{A} = 0.5 \times (\mathbf{B} \times \mathbf{r})$)
+- $\phi(q)$ = scalar potential (uniform field: $\phi = -\mathbf{E} \cdot q$)
+- $m$ = particle mass, $q$ = particle charge
+
+### Equations of Motion
+
+Derived automatically from Hamilton's equations:
+
+$$\frac{dq}{dt} = \frac{\partial H}{\partial p_{can}}, \quad \frac{dp_{can}}{dt} = -\frac{\partial H}{\partial q}$$
+
+The network predicts $H(q, p_{can})$ and automatic differentiation computes the dynamics.
+
+## Core Components
+
+### 1. **HamiltonianNN Model** (`model.py`)
+
+A 3-layer neural network with tanh activation functions:
+
+```python
+Input (6D) → Linear(128) → Tanh → Linear(128) → Tanh → Linear(128) → Tanh → Linear(1) → H(q,p)
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/ipaluch/hnn.git
-git branch -M main
-git push -uf origin main
+
+**Architecture Details:**
+- **Input**: 6-dimensional state vector [q_x, q_y, q_z, p_x, p_y, p_z]
+- **Hidden layers**: 128 neurons with Tanh activation
+- **Output**: Scalar Hamiltonian value
+- **No explicit derivatives**: Physical derivatives computed via automatic differentiation
+
+### 2. **Training Pipeline** (`HNN.py`)
+
+#### Data Generation (`load_trajectory_data`)
+- Generates ground truth trajectories using RK45 integrator
+- Adaptive initial velocity selection based on E and B magnitudes
+- 80/20 train/test split
+- Computes canonical momentum and true Hamiltonian values
+- Generates target derivatives for dynamics supervision
+
+#### Training Loop (`train`)
+- **Dynamics Loss**: MSE between predicted and true state derivatives
+- **Hamiltonian Loss**: MSE of centered Hamiltonian values
+- **Direction Loss**: Cosine similarity penalty to prevent velocity reversal
+- **Gradient Clipping**: Max norm = 1.0 for stability
+
+#### Validation (`test`)
+- Evaluates on held-out test set
+- Computes dynamics and Hamiltonian losses
+- Returns total test loss for model selection
+
+#### Trajectory Reconstruction (`reconstruct_trajectory_with_rk45`)
+- Uses trained model dynamics via `hnn_dynamics_for_solve_ivp`
+- RK45 integration with tight tolerance (rtol=1e-9, atol=1e-9)
+- Validates long-term stability of learned dynamics
+
+### 3. **Physics Utilities** (`physics.py`)
+
+#### Vector Potential (`get_vector_potential`)
+- Implements symmetric gauge: $\mathbf{A} = 0.5(\mathbf{B} \times \mathbf{r})$
+- Batch-compatible (single or multiple positions)
+- Float64 precision for numerical stability
+
+#### Hamiltonian Dynamics (`hamiltonian_dynamics`)
+- Ground truth ODE for trajectory generation
+- Computes Lorentz force: $\mathbf{F} = q(\mathbf{E} + \mathbf{v} \times \mathbf{B})$
+- Integrates canonical momentum rate
+
+## Training Process
+
+### Loss Functions
+
+**Total Loss:**
+$$L_{total} = L_{dynamics} + w_H \cdot L_H + w_{dir} \cdot L_{dir}$$
+
+**Components:**
+
+1. **Dynamics Loss** (MSE on state derivatives):
+   $$L_{dynamics} = \text{MSE}([\dot{q}, \dot{p}_{pred}], [\dot{q}_{true}, \dot{p}_{true}])$$
+
+2. **Hamiltonian Loss** (centered values):
+   $$L_H = \text{MSE}(H_{pred} - \bar{H}_{pred}, H_{true} - \bar{H}_{true})$$
+
+3. **Direction Loss** (velocity alignment):
+   $$L_{dir} = \text{mean}(1 - \text{cosine\_sim}(\dot{q}_{pred}, \dot{q}_{true}))$$
+
+### Hyperparameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `hidden_dim` | 128 | Network hidden layer size |
+| `epochs` | Variable | Training iterations |
+| `learning_rate` | Variable | Optimizer learning rate |
+| `batch_size` | Variable | Training batch size |
+| `hamiltonian_loss_weight` | 0.01-1.0 | H loss multiplier |
+| `direction_loss_weight` | 0.05 | Velocity direction penalty |
+| `grad_clip_max_norm` | 1.0 | Gradient clipping threshold |
+
+## Result Logging
+
+### Database Schema (`runs_minimal` table)
+
+Tracks experiment results in SQLite:
+
+```sql
+- timestamp_utc: Experiment timestamp
+- t_end, timestep: Simulation parameters
+- epochs, learning_rate, batch_size, optimizer: Training config
+- hnn_hidden_dim: Network size
+- final_test_loss_mse: Test MSE
+- hamiltonian_error: H prediction error
+- trajectory_mse_max: Max trajectory divergence
+- hamiltonian_drift: True H conservation error
+- hamiltonian_drift_pred: Predicted H conservation error
+- E_x, E_y, E_z: Electric field components
+- B_x, B_y, B_z: Magnetic field components
+- init_vx, init_vy, init_vz: Initial velocity
 ```
 
-## Integrate with your tools
+### Environment Variables
 
-* [Set up project integrations](https://gitlab.com/ipaluch/hnn/-/settings/integrations)
+- `HNN_DB_PATH`: SQLite database location
+- `HNN_DB_DISABLE`: Set to "1" to skip database logging
+- `MLFLOW_PROJECT_ID`: MLflow project identifier
+- `MLFLOW_TRACKING_TOKEN`: MLflow API token
 
-## Collaborate with your team
+## Usage Example
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+### Basic Training
 
-## Test and Deploy
+```python
+from HNN import *
 
-Use the built-in continuous integration in GitLab.
+# Load trajectory data for E-field in y-direction
+train_data, test_data, t_eval, q, m, E, B, v_init = load_trajectory_data(
+    t_end=10.0,
+    timestep=0.01,
+    E_field=[0.0, 1.0, 0.0],
+    B_field=[0.0, 0.0, 0.0]
+)
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+# Initialize model and training
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+model = HamiltonianNN(input_dim=6, hidden_dim=128).to(device)
+optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
-***
+# Create dataloaders
+train_loader = DataLoader(train_data, batch_size=64, shuffle=True)
+test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
 
-# Editing this README
+# Training loop
+for epoch in range(200):
+    train(train_loader, model, optimizer, device, writer, epoch, 
+          hamiltonian_loss_weight=0.1)
+    test(test_loader, model, device, writer, epoch, 
+       hamiltonian_loss_weight=0.1)
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+# Reconstruct trajectory with learned model
+y0 = np.concatenate([initial_position, initial_p_can])
+pred_trajectory = reconstruct_trajectory_with_rk45(model, y0, t_eval, device)
+```
 
-## Suggestions for a good README
+### Visualization
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+See [notebooks/graphics.ipynb](graphics.ipynb) for:
+- 3D trajectory visualization
+- Hamiltonian conservation analysis
+- Vector field plots
+- Comparative analysis of true vs predicted dynamics
+- Autodifferentiation and parallel HPO scheme diagrams
 
-## Name
-Choose a self-explaining name for your project.
+## Physical Scenarios
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+The framework can simulate:
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+1. **Uniform Electric Field Only**
+   - Linear motion perpendicular to field
+   - Parabolic trajectories
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+2. **Uniform Magnetic Field Only**
+   - Circular cyclotron motion
+   - Constant energy (H is conserved)
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+3. **Combined E and B Fields**
+   - Cycloidal motion (cycloid + drift)
+   - E×B drift velocity: $\mathbf{v}_d = \frac{\mathbf{E} \times \mathbf{B}}{B^2}$
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+4. **Helical Trajectories**
+   - Parallel velocity component (along B)
+   - Perpendicular cycloid motion
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+## Performance Metrics
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+- **Trajectory MSE**: Position prediction error over time
+- **Hamiltonian Error**: Deviation of predicted H from true value
+- **Hamiltonian Drift**: Energy conservation error (should remain near 0)
+- **Time to Tolerance**: How long trajectory stays within error threshold
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+## Technical Details
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+### Numerical Precision
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+- **Physics calculations**: Float64 for stability
+- **Torch tensors**: Float32 for efficiency
+- **RK45 integration**: Tight tolerance (1e-9) for reference trajectories
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### Automatic Differentiation
 
-## License
-For open source projects, say how it is licensed.
+The model uses PyTorch's autodiff to compute:
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+```python
+dq_dt = ∂H/∂p_can    (via torch.autograd.grad)
+dp_dt = -∂H/∂q       (via torch.autograd.grad)
+```
+
+This ensures the learned Hamiltonian is physically meaningful.
+
+### Canonical Coordinates
+
+Works in canonical (generalized) coordinates to handle vector potential correctly:
+
+- **Position**: q = [x, y, z]
+- **Canonical momentum**: p_can = p_mech + q·A(q)
+- **Mechanical momentum**: p_mech = m·v
+
+
+## References
+
+Implements concepts from:
+- "Hamiltonian Neural Networks" (Greydanus et al., 2019)
+- Charge particle dynamics in electromagnetic fields
+- Symplectic integrators and structure preservation
+
+## Author
+
+Ignacy Paluch
+
+Gdansk University of Technology
+
+Faculty of Applied Physics and Mathematics
+
+Supercomputer Centre CI TASK
