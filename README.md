@@ -106,9 +106,6 @@ $$L_{total} = L_{dynamics} + w_H \cdot L_H + w_{dir} \cdot L_{dir}$$
 2. **Hamiltonian Loss** (centered values):
    $$L_H = \text{MSE}(H_{pred} - \bar{H}_{pred}, H_{true} - \bar{H}_{true})$$
 
-3. **Direction Loss** (velocity alignment):
-   $$L_{dir} = \text{mean}(1 - \text{cosine\_sim}(\dot{q}_{pred}, \dot{q}_{true}))$$
-
 ### Hyperparameters
 
 | Parameter | Default | Description |
