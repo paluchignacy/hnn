@@ -149,42 +149,6 @@ Tracks experiment results in SQLite:
 - `MLFLOW_PROJECT_ID`: MLflow project identifier
 - `MLFLOW_TRACKING_TOKEN`: MLflow API token
 
-## Usage Example
-
-### Basic Training
-
-```python
-from HNN import *
-
-# Load trajectory data for E-field in y-direction
-train_data, test_data, t_eval, q, m, E, B, v_init = load_trajectory_data(
-    t_end=10.0,
-    timestep=0.01,
-    E_field=[0.0, 1.0, 0.0],
-    B_field=[0.0, 0.0, 0.0]
-)
-
-# Initialize model and training
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-model = HamiltonianNN(input_dim=6, hidden_dim=128).to(device)
-optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-
-# Create dataloaders
-train_loader = DataLoader(train_data, batch_size=64, shuffle=True)
-test_loader = DataLoader(test_data, batch_size=64, shuffle=False)
-
-# Training loop
-for epoch in range(200):
-    train(train_loader, model, optimizer, device, writer, epoch, 
-          hamiltonian_loss_weight=0.1)
-    test(test_loader, model, device, writer, epoch, 
-       hamiltonian_loss_weight=0.1)
-
-# Reconstruct trajectory with learned model
-y0 = np.concatenate([initial_position, initial_p_can])
-pred_trajectory = reconstruct_trajectory_with_rk45(model, y0, t_eval, device)
-```
-
 ### Visualization
 
 See [notebooks/graphics.ipynb](graphics.ipynb) for:
