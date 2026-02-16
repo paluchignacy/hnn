@@ -1,4 +1,3 @@
-# ---------------- MLflow Config (opcjonalny) ----------------
 class Config:
     def __init__(self, project_id: str, token: str):
         if project_id.startswith("<") or token.startswith("<"):

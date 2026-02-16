@@ -3,7 +3,6 @@ import sqlite3
 import datetime
 import logging
 
-# ---------------- Logging & Typy ----------------
 MLResultDict = typing.Dict[str, typing.Union[str, float, typing.Dict]]
 
 logging.basicConfig(
@@ -12,7 +11,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ---------------- DB ----------------
 DB_PATH = os.environ.get("HNN_DB_PATH") or "/home/jovyan/mgr/hnn_results_rk45-onlyele.sqlite"
 
 DDL = """

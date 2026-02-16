@@ -1,7 +1,6 @@
 import torch
 from torch import nn
 
-# ---------------- Model ----------------
 class HamiltonianNN(nn.Module):
     def __init__(self, input_dim: int = 6, hidden_dim: int = 128):
         super().__init__()
