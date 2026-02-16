@@ -187,7 +187,7 @@ pred_trajectory = reconstruct_trajectory_with_rk45(model, y0, t_eval, device)
 
 ### Visualization
 
-See [notebooks/graphics.ipynb](wykresy.ipynb) for:
+See [notebooks/graphics.ipynb](graphics.ipynb) for:
 - 3D trajectory visualization
 - Hamiltonian conservation analysis
 - Vector field plots
@@ -248,15 +248,6 @@ Works in canonical (generalized) coordinates to handle vector potential correctl
 - **Canonical momentum**: p_can = p_mech + q·A(q)
 - **Mechanical momentum**: p_mech = m·v
 
-## Dependencies
-
-- **PyTorch**: Deep learning framework with autodiff
-- **NumPy**: Numerical computations
-- **SciPy**: RK45 ODE solver
-- **TensorBoard**: Training visualization
-- **SQLite**: Result logging
-- **Matplotlib**: Visualization
-- **Graphviz**: Diagram generation
 
 ## References
 
@@ -265,10 +256,12 @@ Implements concepts from:
 - Charge particle dynamics in electromagnetic fields
 - Symplectic integrators and structure preservation
 
-## License
-
-Academic use
-
 ## Author
 
-BSc Project - Physics-Informed Machine Learning
+Ignacy Paluch
+
+Gdansk University of Technology
+
+Faculty of Applied Physics and Mathematics
+
+Supercomputer Centre CI TASK
