@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hnn-config
+data:
+  # scripts/database.py: overrides the (broken, legacy /home/jovyan) default.
+  HNN_DB_PATH: /data/hnn_results.sqlite
+  # scripts/HNN.py: TensorBoard log root (default "runs", relative to cwd).
+  HNN_TB_LOG_DIR: /data/runs

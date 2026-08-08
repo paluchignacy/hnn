@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+runs/
+artifacts/
+.git
+notebooks/
+k8s/

@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hnn-training
+spec:
+  # Fail loud rather than silently retrying against a partially-written
+  # SQLite file — database.py assumes a single sequential writer.
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hnn-training
+          image: registry.gitlab.com/ipaluch/hnn:latest
+          command:
+            - python
+            - /app/scripts/run_study.py
+            - --n-trials
+            - "20"
+          # runs/ and artifacts/ are relative to cwd (see HNN.py) — pointing
+          # cwd at the PVC mount means they land on shared storage with no
+          # code changes.
+          workingDir: /data
+          envFrom:
+            - configMapRef:
+                name: hnn-config
+          volumeMounts:
+            - name: hnn-data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+      volumes:
+        - name: hnn-data
+          persistentVolumeClaim:
+            claimName: hnn-data

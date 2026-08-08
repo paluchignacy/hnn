@@ -22,13 +22,15 @@ notebooks/
                           calls objective_function_for_dask_worker which no
                           longer exists. Needs rewriting before use.
   graphics.ipynb         standalone physics visualization, unrelated to training
+k8s/            declarative manifests (see "Deployment" below)
+Dockerfile, requirements.txt, .dockerignore   image build for k8s/
 ```
 
-No `requirements.txt`/`pyproject.toml` exists. Runtime deps: `torch`, `numpy`,
-`scipy`, `matplotlib`, `optuna`, `tensorboard`. **Not** `mlflow`, **not**
-`dask` — both were removed from the active pipeline (see
-`docs/notes/refactoring.md`). Target runtime is a JupyterHub-style env
-(`/home/jovyan` paths show up as legacy defaults).
+Runtime deps (`requirements.txt`): `torch`, `numpy`, `scipy`, `matplotlib`,
+`optuna`, `tensorboard`. **Not** `mlflow`, **not** `dask` — both were
+removed from the active pipeline (see `docs/notes/refactoring.md`). Local/
+JupyterHub-style env assumed outside of `k8s/` (`/home/jovyan` paths show up
+as legacy defaults in `database.py`).
 
 ## Core functions (scripts/physics.py)
 
@@ -93,16 +95,40 @@ multi-writer safety.
   standalone training run with a live matplotlib window (loss curves +
   H_pred vs H_true), no TensorBoard/Optuna/DB needed.
 
+## Deployment (k8s/)
+
+Plain declarative manifests, no Helm, tied together with a light
+`kustomization.yaml` (`kubectl apply -k k8s/`):
+- `pvc.yaml` — `hnn-data`, `ReadWriteOnce`, shared by both workloads below.
+  Resolved the Postgres-vs-SQLite open decision in favor of **SQLite on this
+  PVC** — zero changes to `database.py`, matches the existing
+  single-sequential-writer assumption.
+- `configmap.yaml` — `HNN_DB_PATH=/data/hnn_results.sqlite`,
+  `HNN_TB_LOG_DIR=/data/runs`.
+- `job-training.yaml` — runs `run_study.py` once (`restartPolicy: Never`,
+  `backoffLimit: 0`). `workingDir: /data` so `runs/`/`artifacts/` (both
+  relative-to-cwd in `HNN.py`) land on the PVC with no code changes.
+- `deployment-tensorboard.yaml` + `service-tensorboard.yaml` — long-running
+  `tensorboard --logdir /data/runs`, `ClusterIP` Service; view via
+  `kubectl port-forward -n hnn svc/hnn-tensorboard 6006:6006`.
+
+Known limitation: PVC is `ReadWriteOnce`, so the Job and the TensorBoard
+Deployment can only both mount it if the scheduler colocates them on the
+same node (default behavior on single-node/dev clusters). Multi-node
+clusters need either a `storageClassName` supporting `ReadWriteMany` or a
+`nodeSelector`/`nodeAffinity` pin.
+
+No CI yet — build and push the image manually:
+`docker build -t registry.gitlab.com/ipaluch/hnn:latest .` then `docker push
+registry.gitlab.com/ipaluch/hnn:latest` (override the tag via the `images:`
+transformer in `k8s/kustomization.yaml`). `live_training_dashboard.py` is
+**not** containerized — it needs an interactive matplotlib window
+(`plt.ion()`/`plt.show()`), stays a local dev-only tool.
+
 ## Known open items
 
-- Kubernetes deployment (declarative Job + DB + TensorBoard pods) — not yet
-  implemented. Open decision: Postgres (proper client-server DB, needs
-  `database.py` rewritten off `sqlite3`) vs SQLite on a shared PVC (zero code
-  change, but only safe with one writer at a time — matches current
-  sequential `run_study.py` usage).
-- `README.md` describes the **pre-refactor** state (RK45 integrator,
-  plain 3-layer MLP) — it predates the changes in
-  `.claude/context/refactoring.md` and needs updating to match.
+- CI pipeline to build/push the `k8s/` image automatically — not yet added,
+  build/push is a manual step for now (see "Deployment" above).
 - `gateway_wrapper.py`, `config.py`, `notebooks/submit_example.ipynb` are
   orphaned leftovers from the Dask/MLflow setup — not deleted, not wired
   into anything currently.

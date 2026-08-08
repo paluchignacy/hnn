@@ -11,9 +11,11 @@ This project implements **Hamiltonian Neural Networks** - a deep learning approa
 - **Physics-Informed Learning**: Network explicitly enforces Hamiltonian structure through automatic differentiation
 - **Electromagnetic Dynamics**: Simulates charged particle motion in uniform electric (E) and magnetic (B) fields
 - **Canonical Coordinates**: Works with generalized coordinates (q) and canonical momenta (p_can)
-- **High-Precision Integration**: Uses RK45 solver for trajectory generation and validation
+- **Symplectic Integration**: Uses a fixed-step leapfrog (Störmer-Verlet) integrator for both ground-truth generation and reconstructing learned trajectories — conserves energy over long trajectories instead of drifting
+- **Structured (Physics-Informed) Model**: The network doesn't learn H directly; it learns the vector potential A(q) and scalar potential φ(q) separately and assembles H analytically
 - **Comprehensive Loss Functions**: Multi-component training with dynamics, Hamiltonian, and direction losses
 - **Result Tracking**: SQLite database for experiment logging and hyperparameter optimization
+- **Kubernetes Deployment**: Declarative manifests (`k8s/`) for running training as a batch Job with TensorBoard served alongside it
 
 ## Physics Background
 
@@ -42,22 +44,27 @@ The network predicts $H(q, p_{can})$ and automatic differentiation computes the 
 
 ### 1. **HamiltonianNN Model** (`model.py`)
 
-A 3-layer neural network with tanh activation functions:
+A **structured**, physics-informed network — not a black-box MLP. It learns
+the vector potential A(q) and scalar potential φ(q) separately, each via a
+small tanh MLP, then assembles H analytically:
 
 ```python
-Input (6D) → Linear(128) → Tanh → Linear(128) → Tanh → Linear(128) → Tanh → Linear(1) → H(q,p)
+q(3) → vector_potential_net → A(3)
+q(3) → scalar_potential_net → φ(1)
+H = (p_can − q_charge·A(q))² / (2·m_mass) + q_charge·φ(q)
 ```
 
 **Architecture Details:**
-- **Input**: 6-dimensional state vector [q_x, q_y, q_z, p_x, p_y, p_z]
-- **Hidden layers**: 128 neurons with Tanh activation
-- **Output**: Scalar Hamiltonian value
-- **No explicit derivatives**: Physical derivatives computed via automatic differentiation
+- **Input**: 6-dimensional state vector [q_x, q_y, q_z, p_x, p_y, p_z], split into q and p_can inside `forward()`
+- **Two sub-networks**: `vector_potential_net` (q → A, 3D) and `scalar_potential_net` (q → φ, scalar), each 2 hidden layers of `hidden_dim` neurons with Tanh activation
+- **Output**: Scalar Hamiltonian value, assembled analytically (mirrors `physics.compute_true_hamiltonian` exactly) rather than learned end-to-end
+- **Constructor**: `HamiltonianNN(hidden_dim, q_charge, m_mass)` — `q_charge`/`m_mass` come from the trajectory data generator and must match it
+- **No explicit derivatives for dynamics**: dq/dt, dp_can/dt still come from `∂H/∂p_can`, `-∂H/∂q` via automatic differentiation
 
 ### 2. **Training Pipeline** (`HNN.py`)
 
 #### Data Generation (`load_trajectory_data`)
-- Generates ground truth trajectories using RK45 integrator
+- Generates ground truth trajectories using the fixed-step leapfrog integrator (`physics.integrate_leapfrog`)
 - Adaptive initial velocity selection based on E and B magnitudes
 - 80/20 train/test split
 - Computes canonical momentum and true Hamiltonian values
@@ -74,9 +81,9 @@ Input (6D) → Linear(128) → Tanh → Linear(128) → Tanh → Linear(128) →
 - Computes dynamics and Hamiltonian losses
 - Returns total test loss for model selection
 
-#### Trajectory Reconstruction (`reconstruct_trajectory_with_rk45`)
-- Uses trained model dynamics via `hnn_dynamics_for_solve_ivp`
-- RK45 integration with tight tolerance (rtol=1e-9, atol=1e-9)
+#### Trajectory Reconstruction (`reconstruct_trajectory_with_leapfrog`)
+- Uses trained model dynamics via `hnn_dynamics`
+- Same fixed-step leapfrog integrator as ground-truth generation, so predicted and true trajectories are directly comparable step-for-step
 - Validates long-term stability of learned dynamics
 
 ### 3. **Physics Utilities** (`physics.py`)
@@ -90,6 +97,11 @@ Input (6D) → Linear(128) → Tanh → Linear(128) → Tanh → Linear(128) →
 - Ground truth ODE for trajectory generation
 - Computes Lorentz force: $\mathbf{F} = q(\mathbf{E} + \mathbf{v} \times \mathbf{B})$
 - Integrates canonical momentum rate
+
+#### Leapfrog Integrator (`integrate_leapfrog`)
+- Symplectic, fixed-step kick-drift-kick (Störmer-Verlet) scheme
+- Takes any `dynamics_fn(t, y) -> [dq/dt, dp/dt]` and a `t_eval` grid
+- Used for both ground-truth generation and HNN trajectory reconstruction, so both integrate the same way — replaced `scipy.integrate.solve_ivp(RK45)`
 
 ## Training Process
 
@@ -141,10 +153,12 @@ Tracks experiment results in SQLite:
 
 ### Environment Variables
 
-- `HNN_DB_PATH`: SQLite database location
+- `HNN_DB_PATH`: SQLite database location (default is a stale legacy path — override it)
 - `HNN_DB_DISABLE`: Set to "1" to skip database logging
-- `MLFLOW_PROJECT_ID`: MLflow project identifier
-- `MLFLOW_TRACKING_TOKEN`: MLflow API token
+- `HNN_TB_LOG_DIR`: TensorBoard log root (default `"runs"`, relative to cwd)
+
+MLflow and Dask were removed from the pipeline; there are no MLflow-related
+env vars anymore.
 
 ### Visualization
 
@@ -154,6 +168,60 @@ See [notebooks/graphics.ipynb](graphics.ipynb) for:
 - Vector field plots
 - Comparative analysis of true vs predicted dynamics
 - Autodifferentiation and parallel HPO scheme diagrams
+
+## Running Locally
+
+No cluster or containers needed — this is the primary dev workflow.
+
+- `python scripts/run_study.py --n-trials 20` — sequential local Optuna
+  study. Pair with `tensorboard --logdir runs` in another terminal to watch
+  every trial's curves live, overlaid, as they complete.
+- `python scripts/live_training_dashboard.py --E 1 0 0 --B 0 0 1` — single
+  standalone training run with a live matplotlib window (loss curves +
+  H_pred vs H_true), no TensorBoard/Optuna/DB needed. Requires an
+  interactive display — not meant to run headless or in a container.
+
+Runtime dependencies are pinned in `requirements.txt` (`torch`, `numpy`,
+`scipy`, `matplotlib`, `optuna`, `tensorboard`).
+
+## Deployment (Kubernetes)
+
+`k8s/` holds plain declarative manifests (no Helm), tied together with
+`kustomization.yaml`:
+
+- `pvc.yaml` — a shared `ReadWriteOnce` PVC (`hnn-data`) holding the SQLite
+  results DB, TensorBoard run logs, and plot artifacts. SQLite-on-PVC was
+  chosen over a client-server DB (e.g. Postgres) since `database.py`
+  already assumes a single sequential writer — this needed zero code
+  changes.
+- `configmap.yaml` — sets `HNN_DB_PATH` / `HNN_TB_LOG_DIR` to paths on the
+  PVC mount.
+- `job-training.yaml` — runs `run_study.py` once as a batch Job
+  (`restartPolicy: Never`, no retries — fails loud rather than silently
+  re-running against a partially-written SQLite file). `workingDir: /data`
+  routes the relative `runs/`/`artifacts/` output dirs onto the PVC.
+- `deployment-tensorboard.yaml` + `service-tensorboard.yaml` — a
+  long-running TensorBoard instance reading from the same PVC, exposed as a
+  `ClusterIP` Service. View it with:
+  ```
+  kubectl port-forward -n hnn svc/hnn-tensorboard 6006:6006
+  ```
+
+Deploy with:
+```
+docker build -t registry.gitlab.com/ipaluch/hnn:latest .
+docker push registry.gitlab.com/ipaluch/hnn:latest
+kubectl apply -k k8s/
+```
+
+There's no CI pipeline yet, so building and pushing the image is a manual
+step (override the tag via the `images:` transformer in
+`k8s/kustomization.yaml`). CPU-only for now — no GPU nodeSelector/resources.
+The PVC is `ReadWriteOnce`, so the training Job and the TensorBoard
+Deployment can only both mount it if the scheduler colocates them on the
+same node (default on single-node/dev clusters); multi-node clusters need
+either a `storageClassName` supporting `ReadWriteMany` or a
+`nodeSelector`/`nodeAffinity` pin.
 
 ## Physical Scenarios
 
@@ -188,7 +256,7 @@ The framework can simulate:
 
 - **Physics calculations**: Float64 for stability
 - **Torch tensors**: Float32 for efficiency
-- **RK45 integration**: Tight tolerance (1e-9) for reference trajectories
+- **Leapfrog integration**: Fixed step (from `t_eval`), symplectic — trades adaptive-step accuracy for long-term energy conservation, used for both reference and reconstructed trajectories
 
 ### Automatic Differentiation
 

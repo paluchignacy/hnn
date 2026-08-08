@@ -1,0 +1,20 @@
+# Shared volume for the SQLite results DB, TensorBoard run logs, and
+# plot artifacts. ReadWriteOnce: the training Job and the TensorBoard
+# Deployment can only both mount it if the scheduler places them on the
+# same node (true by default on single-node/dev clusters). On a
+# multi-node cluster, either pin both workloads to the same node
+# (nodeSelector/nodeAffinity) or use a storageClassName that supports
+# ReadWriteMany.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hnn-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      # Bump if sweeping many Optuna trials — each trial writes its own
+      # artifacts/trial_<n>_<timestamp>/ subdir plus a runs/<run_tag>/
+      # TensorBoard event log.
+      storage: 5Gi
