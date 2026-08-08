@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from typing import Tuple
+from typing import Tuple, Callable
 
 PHYSICS_DTYPE = np.float64
 
@@ -39,6 +39,43 @@ def hamiltonian_dynamics(
     dq_dt = v_vec
     dp_can_dt = q_val * (np.asarray(E_vec) + np.cross(v_vec, np.asarray(B_vec)))
     return np.concatenate((dq_dt, dp_can_dt))
+
+
+def integrate_leapfrog(
+    dynamics_fn: Callable[[float, np.ndarray], np.ndarray],
+    t_eval: np.ndarray,
+    y0: np.ndarray
+) -> np.ndarray:
+    """
+    Symplectic leapfrog (kick-drift-kick / Stormer-Verlet) integration of
+    Hamilton's equations y = (q, p). Requires dynamics_fn(t, y) to return the
+    concatenated (dq/dt, dp/dt) and the state to split evenly into q/p halves.
+
+    Unlike RK45, the step is fixed (taken from t_eval) rather than adaptive,
+    but the scheme conserves energy over long trajectories instead of drifting.
+    """
+    n_steps = len(t_eval)
+    half = len(y0) // 2
+    y = np.empty((n_steps, len(y0)), dtype=y0.dtype)
+    y[0] = y0
+
+    for i in range(n_steps - 1):
+        t = t_eval[i]
+        dt = t_eval[i + 1] - t
+        q, p = y[i, :half], y[i, half:]
+
+        dp_dt = dynamics_fn(t, y[i])[half:]
+        p_half = p + 0.5 * dt * dp_dt
+
+        dq_dt = dynamics_fn(t + 0.5 * dt, np.concatenate((q, p_half)))[:half]
+        q_next = q + dt * dq_dt
+
+        dp_dt_end = dynamics_fn(t + dt, np.concatenate((q_next, p_half)))[half:]
+        p_next = p_half + 0.5 * dt * dp_dt_end
+
+        y[i + 1] = np.concatenate((q_next, p_next))
+
+    return y
 
 
 def compute_true_hamiltonian(

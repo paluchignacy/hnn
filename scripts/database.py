@@ -3,8 +3,6 @@ import sqlite3
 import datetime
 import logging
 
-MLResultDict = typing.Dict[str, typing.Union[str, float, typing.Dict]]
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"

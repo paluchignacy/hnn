@@ -1,12 +1,12 @@
 from imports import *
 from database import *
-from config import Config
 from model import HamiltonianNN
 from physics import (
     get_vector_potential,
     hamiltonian_dynamics,
     compute_true_hamiltonian,
     decompose_true_hamiltonian,
+    integrate_leapfrog,
     PHYSICS_DTYPE
 )
 
@@ -55,7 +55,7 @@ def load_trajectory_data(
     E_field: typing.Sequence[float] = (0.0, 1.0, 0.0),
     B_field: typing.Sequence[float] = (0.0, 0.0, 0.0)
 ):
-    logging.getLogger(__name__).info("Generating trajectory data for a charged particle using RK45...")
+    logging.getLogger(__name__).info("Generating trajectory data for a charged particle using leapfrog...")
 
     q_charge = 1.0
     m_mass   = 1.0
@@ -80,13 +80,13 @@ def load_trajectory_data(
     t_eval = np.linspace(0.0, t_end, n_steps, dtype=PHYSICS_DTYPE)
 
     logger.error(f"Simulation time span: {t_span[0]} to {t_span[1]} s, dt = {timestep} s, steps = {len(t_eval)}.")
-    solution = solve_ivp(
+    trajectory = integrate_leapfrog(
         partial(hamiltonian_dynamics,
                 q_val=q_charge, m_val=m_mass, E_vec=E_field, B_vec=B_field),
-        t_span, initial_state, t_eval=t_eval, method='RK45'
+        t_eval, initial_state
     )
 
-    solution_y = solution.y
+    solution_y = trajectory.T
     q_data     = solution_y[:3, :].T.astype(PHYSICS_DTYPE)
     p_can_data = solution_y[3:, :].T.astype(PHYSICS_DTYPE)
 
@@ -130,7 +130,7 @@ def train(
     epoch: int,
     hamiltonian_loss_weight: float,
     direction_loss_weight: float = DIRECTION_LOSS_WEIGHT
-) -> None:
+) -> float:
     model.train()
     total_dynamics_loss = 0.0
     total_hamiltonian_loss = 0.0
@@ -188,6 +188,8 @@ def train(
     writer.add_scalar('Loss/train_hamiltonian', avg_hamiltonian_loss, epoch)
     writer.add_scalar('Loss/train_direction', avg_direction_loss, epoch)
     writer.add_scalar('Loss/train_total', avg_total_loss, epoch)
+
+    return avg_total_loss
 
 def test(
     dataloader: torch.utils.data.DataLoader,
@@ -252,7 +254,7 @@ def get_predicted_dynamics(model: HamiltonianNN, qp_can_inputs: torch.Tensor, de
     predicted_dynamics = torch.cat((dq_dt_pred, dp_can_dt_pred), dim=1).cpu().numpy()
     return predicted_dynamics
 
-def hnn_dynamics_for_solve_ivp(t, y, model, device):
+def hnn_dynamics(t, y, model, device):
     model.eval()
     y_tensor = torch.from_numpy(y).float().to(device).requires_grad_(True)
     q = y_tensor[:3]
@@ -264,26 +266,21 @@ def hnn_dynamics_for_solve_ivp(t, y, model, device):
     dp_dt = -dH_dq
     return torch.cat((dq_dt, dp_dt)).detach().cpu().numpy().flatten()
 
-def reconstruct_trajectory_with_rk45(
+def reconstruct_trajectory_with_leapfrog(
     model: HamiltonianNN,
     y0: np.ndarray,
     t_eval: np.ndarray,
     device: torch.device
 ) -> np.ndarray:
-    solution = solve_ivp(
-        hnn_dynamics_for_solve_ivp,
-        (t_eval[0], t_eval[-1]),
-        y0,
-        args=(model, device),
-        t_eval=t_eval,
-        method='RK45',
-        rtol=1e-9,
-        atol=1e-9,
-    )
-    if not solution.success:
-        logger.error(f"RK45 integration failed: {solution.message}")
+    try:
+        trajectory = integrate_leapfrog(
+            partial(hnn_dynamics, model=model, device=device),
+            t_eval, y0
+        )
+    except Exception as exc:
+        logger.error(f"Leapfrog integration failed: {exc}")
         return np.full((len(t_eval), len(y0)), np.nan)
-    return solution.y.T
+    return trajectory
 
 def compute_time_to_tolerance(t_eval: np.ndarray, mse_over_time: np.ndarray, tolerance: float = 0.1) -> float:
     exceed_indices = np.where(mse_over_time > tolerance)[0]
@@ -374,8 +371,6 @@ def generate_and_log_plots(
     plt.legend()
     traj2d_path = os.path.join(output_dir, f"trajectory_xy_{slug}_B{B_label}.png")
     plt.savefig(traj2d_path); plt.close()
-    try: mlflow.log_artifact(traj2d_path)
-    except Exception: pass
 
     # Phase space plots
     if qp_pred is not None and qp_true is not None:
@@ -397,8 +392,6 @@ def generate_and_log_plots(
 
             fpath = os.path.join(output_dir, f"phase_space_2d_q{axis_label}_p{axis_label}_{slug}_B{B_label}.png")
             plt.savefig(fpath); plt.close()
-            try: mlflow.log_artifact(fpath)
-            except Exception: pass
 
 def make_combined_plots(
     runs: dict[str, dict[str, np.ndarray]],
@@ -449,8 +442,6 @@ def make_combined_plots(
     plt.legend()
     pA = os.path.join(output_dir, "combined_hamiltonian_aligned_true_pred.png")
     plt.savefig(pA); plt.close()
-    try: mlflow.log_artifact(pA)
-    except Exception: pass
 
     plt.figure(figsize=(7.5, 4.5))
     for k in keys:
@@ -464,8 +455,6 @@ def make_combined_plots(
     plt.legend()
     pB = os.path.join(output_dir, "combined_mse_positions.png")
     plt.savefig(pB); plt.close()
-    try: mlflow.log_artifact(pB)
-    except Exception: pass
 
     if add_hamiltonian_error_plot:
         plt.figure(figsize=(7.5, 4.5))
@@ -479,8 +468,6 @@ def make_combined_plots(
         plt.legend()
         pC = os.path.join(output_dir, "combined_hamiltonian_abs_error.png")
         plt.savefig(pC); plt.close()
-        try: mlflow.log_artifact(pC)
-        except Exception: pass
 
 
 def reset_artifacts_dir(path: str = "artifacts"):
@@ -508,7 +495,8 @@ def ml_main(
     *,
     E_field_vec: typing.Sequence[float] = (0.0, 1.0, 0.0),
     B_field_vec: typing.Sequence[float] = (0.0, 0.0, 0.0),
-    series_sink: typing.Optional[dict] = None
+    series_sink: typing.Optional[dict] = None,
+    output_dir: str = "artifacts"
 ) -> tuple[MLResultDict, typing.Any]:
     total_start_time: float = time.time()
 
@@ -517,8 +505,6 @@ def ml_main(
     )
 
     sample_input = training_data[0][0].reshape(1, -1)
-    sample_output_H = torch.tensor([[0.0]]).numpy()
-    signature = infer_signature(sample_input, sample_output_H)
 
     train_dataloader = DataLoader(training_data, batch_size=batch_size, shuffle=True,  pin_memory=True)
     test_dataloader  = DataLoader(test_data,    batch_size=batch_size, shuffle=False, pin_memory=True)
@@ -527,7 +513,7 @@ def ml_main(
     device = torch.device(device_name)
     logger.error(f"Using device: {device}")
 
-    model = HamiltonianNN(input_dim=6, hidden_dim=hnn_hidden_dim).to(device)
+    model = HamiltonianNN(hidden_dim=hnn_hidden_dim, q_charge=q_charge, m_mass=m_mass).to(device)
 
     if optimizer == 'SGD':
         optimizer_instance = torch.optim.SGD(model.parameters(), lr=learning_rate)
@@ -536,7 +522,12 @@ def ml_main(
     else:
         raise ValueError(f"Unknown optimizer: {optimizer}")
 
-    writer = SummaryWriter(log_dir=f"/home/jovyan/logs/tb-ele01")
+    run_tag = (
+        f"{timestamp_str}_Ex{E_field[0]:g}Ey{E_field[1]:g}Ez{E_field[2]:g}"
+        f"_Bx{B_field[0]:g}By{B_field[1]:g}Bz{B_field[2]:g}_h{hnn_hidden_dim}"
+    )
+    tb_log_root = os.environ.get("HNN_TB_LOG_DIR", "runs")
+    writer = SummaryWriter(log_dir=os.path.join(tb_log_root, run_tag))
     writer.add_graph(model, sample_input.to(device))
 
     training_start_time: float = time.time()
@@ -568,7 +559,7 @@ def ml_main(
 
     y0_test = test_inputs[0].cpu().numpy()
 
-    pred_qp_can_traj_test = reconstruct_trajectory_with_rk45(
+    pred_qp_can_traj_test = reconstruct_trajectory_with_leapfrog(
         model, y0_test, t_eval_test, device
     )  # [T_test, 6]
 
@@ -632,7 +623,7 @@ def ml_main(
         h_true_offset=0.0,
         h_pred_offset=0.0,
         h_align_mode="mean",
-        output_dir="artifacts",
+        output_dir=output_dir,
         t_axis=None,
         time_to_tolerance=time_to_tolerance,
         x_mode="index"
@@ -682,17 +673,13 @@ def ml_main(
 
     return result, model
 
-def objective_function_for_dask_worker(
-    trial: optuna.trial.Trial,
-    mlflow_project_id: str,
-    mlflow_tracking_token: str
-) -> float:
-    os.environ['MLFLOW_TRACKING_URI'] = f'https://projects.task.gda.pl/api/v4/projects/{mlflow_project_id}/ml/mlflow/'
-    os.environ['MLFLOW_TRACKING_TOKEN'] = mlflow_tracking_token
-
-    optuna_mlflow_experiment_name = "staticfields-E01"
-    mlflow.set_experiment(optuna_mlflow_experiment_name)
-
+def objective_function(trial: optuna.trial.Trial) -> float:
+    """
+    Single Optuna trial, run locally and sequentially (no Dask/MLflow).
+    Metrics go to SQLite (database.insert_run_minimal); loss curves and the
+    model graph go to TensorBoard under runs/<run_tag> (see ml_main), so a
+    single `tensorboard --logdir runs` shows every trial as it completes.
+    """
     epochs = trial.suggest_int('epochs', 40, 60)
     learning_rate = trial.suggest_float('learning_rate', 1e-5, 1.2e-3, log=True)
     batch_size = trial.suggest_categorical('batch_size', [128, 256])
@@ -708,75 +695,57 @@ def objective_function_for_dask_worker(
 
     init_db()
 
-    with mlflow.start_run(run_name=f"trial_{trial.number}_{timestamp_str}") as run:
-        reset_artifacts_dir("artifacts")
+    artifacts_dir = os.path.join("artifacts", f"trial_{trial.number}_{timestamp_str}")
+    reset_artifacts_dir(artifacts_dir)
 
-        run_id = run.info.run_id
-        trial.set_user_attr('mlflow_run_id', run_id)
+    series_map: dict[str, dict[str, np.ndarray]] = {}
+    losses = []
 
-        mlflow.log_params({
-            "optuna/epochs": epochs,
-            "optuna/learning_rate": learning_rate,
-            "optuna/batch_size": batch_size,
-            "optuna/optimizer": optimizer,
-            "optuna/hnn_hidden_dim": hnn_hidden_dim,
-            "optuna/hamiltonian_loss_weight": hamiltonian_loss_weight,
-            "t_end": t_end,
-            "timestep": fixed_timestep,
-            "E_values_x": ",".join(str(e) for e in E_values),
-            "B_fixed_z": 0.0,
-        })
-        mlflow.set_tag("optuna_study_name", trial.study.study_name)
+    for Ex in E_values:
+        E_vec = (Ex, 0.0, 0.0)
+        B_vec = (0.0, 0.0, 0.0)
 
-        series_map: dict[str, dict[str, np.ndarray]] = {}
-        losses = []
+        result, model = ml_main(
+            epochs=epochs,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            optimizer=optimizer,
+            hnn_hidden_dim=hnn_hidden_dim,
+            timestamp_str=timestamp_str,
+            timestep=fixed_timestep,
+            t_end=t_end,
+            trial=trial,
+            hamiltonian_loss_weight=hamiltonian_loss_weight,
+            E_field_vec=E_vec,
+            B_field_vec=B_vec,
+            series_sink=series_map,
+            output_dir=artifacts_dir,
+        )
+        losses.append(result['final_test_loss_mse'])
 
-        for Ex in E_values:
-            E_vec = (Ex, 0.0, 0.0)
-            B_vec = (0.0, 0.0, 0.0)
+        insert_run_minimal(
+            t_end=t_end,
+            timestep=fixed_timestep,
+            epochs=epochs,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            optimizer=optimizer,
+            hnn_hidden_dim=hnn_hidden_dim,
+            final_test_loss_mse=result['final_test_loss_mse'],
+            time_to_tolerance=result['time_to_tolerance'],
+            hamiltonian_error=result['hamiltonian_error'],
+            trajectory_mse_max=result['trajectory_mse_max'],
+            hamiltonian_drift=result['hamiltonian_drift'],
+            hamiltonian_drift_pred=result['hamiltonian_drift_pred'],
+            hamiltonian_loss_weight=hamiltonian_loss_weight,
+            E_x=result['E_x'], E_y=result['E_y'], E_z=result['E_z'],
+            B_x=result['B_x'], B_y=result['B_y'], B_z=result['B_z'],
+            init_vx=result['init_vx'], init_vy=result['init_vy'], init_vz=result['init_vz']
+        )
 
-            result, model = ml_main(
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                optimizer=optimizer,
-                hnn_hidden_dim=hnn_hidden_dim,
-                timestamp_str=timestamp_str,
-                timestep=fixed_timestep,
-                t_end=t_end,
-                trial=trial,
-                hamiltonian_loss_weight=hamiltonian_loss_weight,
-                E_field_vec=E_vec,
-                B_field_vec=B_vec,
-                series_sink=series_map,
-            )
-            losses.append(result['final_test_loss_mse'])
+    if len(series_map) > 0:
+        make_combined_plots(series_map, output_dir=artifacts_dir)
+    else:
+        logger.warning("series_map is empty — skipping combined plots.")
 
-            insert_run_minimal(
-                t_end=t_end,
-                timestep=fixed_timestep,
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                optimizer=optimizer,
-                hnn_hidden_dim=hnn_hidden_dim,
-                final_test_loss_mse=result['final_test_loss_mse'],
-                time_to_tolerance=result['time_to_tolerance'],
-                hamiltonian_error=result['hamiltonian_error'],
-                trajectory_mse_max=result['trajectory_mse_max'],
-                hamiltonian_drift=result['hamiltonian_drift'],
-                hamiltonian_drift_pred=result['hamiltonian_drift_pred'],
-                hamiltonian_loss_weight=hamiltonian_loss_weight,
-                E_x=result['E_x'], E_y=result['E_y'], E_z=result['E_z'],
-                B_x=result['B_x'], B_y=result['B_y'], B_z=result['B_z'],
-                init_vx=result['init_vx'], init_vy=result['init_vy'], init_vz=result['init_vz']
-            )
-
-            mlflow.log_metrics({f"{k}_Ex{Ex:g}": v for k, v in result.items() if isinstance(v, (int, float))})
-
-        if len(series_map) > 0:
-            make_combined_plots(series_map, output_dir="artifacts")
-        else:
-            logger.warning("series_map is empty — skipping combined plots.")
-
-        return losses[-1] if len(losses) > 0 else float('nan')
+    return losses[-1] if len(losses) > 0 else float('nan')
