@@ -22,7 +22,8 @@ notebooks/
                           calls objective_function_for_dask_worker which no
                           longer exists. Needs rewriting before use.
   graphics.ipynb         standalone physics visualization, unrelated to training
-k8s/            declarative manifests (see "Deployment" below)
+k8s/            declarative manifests (see "Deployment" below); k8s/README.md
+                has the full install/cleanup walkthrough
 Dockerfile, requirements.txt, .dockerignore   image build for k8s/
 ```
 
@@ -118,8 +119,8 @@ Plain declarative manifests, no Helm, tied together with a light
 Both workloads reference `imagePullSecrets: hnn-registry-credentials` since
 `registry.gitlab.com/ipaluch/hnn` is a private registry — that Secret must
 be created manually in the `hnn` namespace before `kubectl apply -k k8s/`
-(command in README.md's "Deployment (Kubernetes)" → "Install steps"); it's
-not part of the kustomization since it holds credentials.
+(command in `k8s/README.md` → "Install steps"); it's not part of the
+kustomization since it holds credentials.
 
 Known limitation: PVC is `ReadWriteOnce`, so the Job and the TensorBoard
 Deployment can only both mount it if the scheduler colocates them on the
@@ -141,8 +142,8 @@ transformer in `k8s/kustomization.yaml`). `live_training_dashboard.py` is
 - **First-deploy manual step**: the `hnn-registry-credentials` image-pull
   Secret must be created by hand with real GitLab registry credentials
   before the first `kubectl apply -k k8s/` on a new cluster (command in
-  README.md). Not automatable from here since it requires the user's own
-  token — flag this to whoever runs the first deploy.
+  `k8s/README.md`). Not automatable from here since it requires the user's
+  own token — flag this to whoever runs the first deploy.
 - `gateway_wrapper.py`, `config.py`, `notebooks/submit_example.ipynb` are
   orphaned leftovers from the Dask/MLflow setup — not deleted, not wired
   into anything currently.

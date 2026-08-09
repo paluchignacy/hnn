@@ -32,10 +32,12 @@ Delta against `CLAUDE.md` (built on top of the `refactoring` branch's changes).
   ConfigMap, no image rebuild.
 - **`imagePullSecrets: hnn-registry-credentials`** added to
   `job-training.yaml` and `deployment-tensorboard.yaml` — the registry is
-  private, so both workloads need this Secret to pull the image. README.md
-  "Deployment (Kubernetes)" now has a full "Prerequisites" + "Install
-  steps" walkthrough, including the `kubectl create secret docker-registry`
-  command to create it.
+  private, so both workloads need this Secret to pull the image.
+- **New**: `k8s/README.md` — manifest breakdown, prerequisites, full
+  install/cleanup steps (including the `kubectl create secret
+  docker-registry` command), and known limitations, all moved out of the
+  root `README.md`. Root `README.md`'s "Deployment (Kubernetes)" section is
+  now a short pointer to it instead of a duplicate.
 
 ## Not done
 
