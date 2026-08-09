@@ -104,13 +104,22 @@ Plain declarative manifests, no Helm, tied together with a light
   PVC** — zero changes to `database.py`, matches the existing
   single-sequential-writer assumption.
 - `configmap.yaml` — `HNN_DB_PATH=/data/hnn_results.sqlite`,
-  `HNN_TB_LOG_DIR=/data/runs`.
+  `HNN_TB_LOG_DIR=/data/runs`, `HNN_N_TRIALS`, `HNN_STUDY_NAME`. The latter
+  two are read by `run_study.py`'s `--n-trials`/`--study-name` argparse
+  defaults (`scripts/run_study.py`), so trial count/study name are edited
+  via the ConfigMap, not baked into the Job command or the image.
 - `job-training.yaml` — runs `run_study.py` once (`restartPolicy: Never`,
   `backoffLimit: 0`). `workingDir: /data` so `runs/`/`artifacts/` (both
   relative-to-cwd in `HNN.py`) land on the PVC with no code changes.
 - `deployment-tensorboard.yaml` + `service-tensorboard.yaml` — long-running
   `tensorboard --logdir /data/runs`, `ClusterIP` Service; view via
   `kubectl port-forward -n hnn svc/hnn-tensorboard 6006:6006`.
+
+Both workloads reference `imagePullSecrets: hnn-registry-credentials` since
+`registry.gitlab.com/ipaluch/hnn` is a private registry — that Secret must
+be created manually in the `hnn` namespace before `kubectl apply -k k8s/`
+(command in README.md's "Deployment (Kubernetes)" → "Install steps"); it's
+not part of the kustomization since it holds credentials.
 
 Known limitation: PVC is `ReadWriteOnce`, so the Job and the TensorBoard
 Deployment can only both mount it if the scheduler colocates them on the
@@ -129,6 +138,11 @@ transformer in `k8s/kustomization.yaml`). `live_training_dashboard.py` is
 
 - CI pipeline to build/push the `k8s/` image automatically — not yet added,
   build/push is a manual step for now (see "Deployment" above).
+- **First-deploy manual step**: the `hnn-registry-credentials` image-pull
+  Secret must be created by hand with real GitLab registry credentials
+  before the first `kubectl apply -k k8s/` on a new cluster (command in
+  README.md). Not automatable from here since it requires the user's own
+  token — flag this to whoever runs the first deploy.
 - `gateway_wrapper.py`, `config.py`, `notebooks/submit_example.ipynb` are
   orphaned leftovers from the Dask/MLflow setup — not deleted, not wired
   into anything currently.

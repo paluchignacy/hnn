@@ -7,3 +7,7 @@ data:
   HNN_DB_PATH: /data/hnn_results.sqlite
   # scripts/HNN.py: TensorBoard log root (default "runs", relative to cwd).
   HNN_TB_LOG_DIR: /data/runs
+  # scripts/run_study.py: overridable via `kubectl edit configmap` or a
+  # kustomize overlay, no image rebuild needed.
+  HNN_N_TRIALS: "20"
+  HNN_STUDY_NAME: staticfields-E01-local

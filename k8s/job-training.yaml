@@ -9,14 +9,20 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      # registry.gitlab.com/ipaluch/hnn is a private registry — this secret
+      # must exist in the namespace before applying (see README.md
+      # "Deployment (Kubernetes)" for the `kubectl create secret
+      # docker-registry` command).
+      imagePullSecrets:
+        - name: hnn-registry-credentials
       containers:
         - name: hnn-training
           image: registry.gitlab.com/ipaluch/hnn:latest
+          # n-trials/study-name come from the hnn-config ConfigMap
+          # (HNN_N_TRIALS / HNN_STUDY_NAME) via envFrom below.
           command:
             - python
             - /app/scripts/run_study.py
-            - --n-trials
-            - "20"
           # runs/ and artifacts/ are relative to cwd (see HNN.py) — pointing
           # cwd at the PVC mount means they land on shared storage with no
           # code changes.

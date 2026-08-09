@@ -15,6 +15,7 @@ Usage:
 """
 import argparse
 import logging
+import os
 
 import optuna
 
@@ -26,8 +27,10 @@ logger = logging.getLogger(__name__)
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the HNN Optuna study locally and sequentially")
-    parser.add_argument("--n-trials", type=int, default=20)
-    parser.add_argument("--study-name", type=str, default="staticfields-E01-local")
+    parser.add_argument("--n-trials", type=int, default=int(os.environ.get("HNN_N_TRIALS", 20)))
+    parser.add_argument(
+        "--study-name", type=str, default=os.environ.get("HNN_STUDY_NAME", "staticfields-E01-local")
+    )
     return parser.parse_args()
 
 

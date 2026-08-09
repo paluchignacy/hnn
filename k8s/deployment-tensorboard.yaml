@@ -14,6 +14,8 @@ spec:
         app: hnn
         component: tensorboard
     spec:
+      imagePullSecrets:
+        - name: hnn-registry-credentials
       containers:
         - name: tensorboard
           image: registry.gitlab.com/ipaluch/hnn:latest

@@ -25,9 +25,25 @@ Delta against `CLAUDE.md` (built on top of the `refactoring` branch's changes).
   plus new "Running Locally" and "Deployment (Kubernetes)" sections. This
   closes the README-staleness item that was open in `CLAUDE.md`.
 
+- **`scripts/run_study.py`**: `--n-trials`/`--study-name` now default from
+  `HNN_N_TRIALS`/`HNN_STUDY_NAME` env vars (CLI flags still override). Lets
+  `job-training.yaml` drive trial count via the `hnn-config` ConfigMap
+  instead of a hardcoded `--n-trials 20` in the Job command — change the
+  ConfigMap, no image rebuild.
+- **`imagePullSecrets: hnn-registry-credentials`** added to
+  `job-training.yaml` and `deployment-tensorboard.yaml` — the registry is
+  private, so both workloads need this Secret to pull the image. README.md
+  "Deployment (Kubernetes)" now has a full "Prerequisites" + "Install
+  steps" walkthrough, including the `kubectl create secret docker-registry`
+  command to create it.
+
 ## Not done
 
 - CI to build/push the container image.
 - GPU support.
 - Ingress/external access for TensorBoard (currently `ClusterIP` +
   port-forward only).
+- The `hnn-registry-credentials` Secret itself isn't created by any
+  manifest (deliberately — it holds credentials) and must be created by
+  hand with real GitLab registry credentials before the first deploy on a
+  new cluster.
