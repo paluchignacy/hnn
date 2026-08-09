@@ -147,6 +147,9 @@ transformer in `k8s/kustomization.yaml`). `live_training_dashboard.py` is
 
 ## Known open items
 
+- See `TODO.md` for the current blocker: the Helm chart deploys cleanly but
+  pods can't start because `registry.gitlab.com/ipaluch/hnn:latest` has
+  never been pushed to the registry.
 - CI pipeline to build/push the `k8s/` image automatically — not yet added,
   build/push is a manual step for now (see "Deployment" above).
 - **First-deploy manual step**: the `hnn-registry-credentials` image-pull

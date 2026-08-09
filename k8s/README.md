@@ -1,38 +1,68 @@
 # Deploying HNN on Kubernetes
 
-Plain declarative manifests (no Helm), tied together with `kustomization.yaml`.
-Apply everything with `kubectl apply -k k8s/` — see "Install steps" below for
-the full sequence including one-time setup.
+Helm chart (`k8s/` is the chart root — `Chart.yaml` + `values.yaml` +
+`templates/`). Install/upgrade with `helm upgrade --install`, no
+`kubectl apply -k` step needed.
 
-## Manifests
+## Templates
 
-- `namespace.yaml` — the `hnn` namespace everything else lives in.
-- `pvc.yaml` — a shared `ReadWriteOnce` PVC (`hnn-data`) holding the SQLite
+- `pvc.yaml` — a shared `ReadWriteOnce` PVC (name from
+  `values.persistence.claimName`, default `hnn-data`) holding the SQLite
   results DB, TensorBoard run logs, and plot artifacts. SQLite-on-PVC was
   chosen over a client-server DB (e.g. Postgres) since `database.py`
   already assumes a single sequential writer — this needed zero code
   changes.
 - `configmap.yaml` — sets `HNN_DB_PATH` / `HNN_TB_LOG_DIR` to paths on the
-  PVC mount, plus `HNN_N_TRIALS` / `HNN_STUDY_NAME` for `run_study.py`.
+  PVC mount, plus `HNN_N_TRIALS` / `HNN_STUDY_NAME` for `run_study.py`, all
+  sourced from `values.config.*`.
 - `job-training.yaml` — runs `run_study.py` once as a batch Job
-  (`restartPolicy: Never`, no retries — fails loud rather than silently
-  re-running against a partially-written SQLite file). `workingDir: /data`
-  routes the relative `runs/`/`artifacts/` output dirs onto the PVC.
+  (`restartPolicy: Never`, `backoffLimit: 0` — fails loud rather than
+  silently re-running against a partially-written SQLite file).
+  `workingDir: /data` routes the relative `runs/`/`artifacts/` output dirs
+  onto the PVC.
 - `deployment-tensorboard.yaml` + `service-tensorboard.yaml` — a
   long-running TensorBoard instance reading from the same PVC, exposed as a
-  `ClusterIP` Service.
+  Service (`values.tensorboard.service.type`, default `ClusterIP`).
+- `_helpers.tpl` — shared `app: hnn` label used across all resources.
 
-Both `job-training.yaml` and `deployment-tensorboard.yaml` reference
-`imagePullSecrets: hnn-registry-credentials`, since the image lives in a
-private registry (`registry.gitlab.com/ipaluch/hnn`). That secret isn't
-part of the kustomization since it holds credentials — it's created by hand
-in step 2 below.
+Both the Job and the Deployment reference `imagePullSecrets:
+{{ .Values.image.pullSecretName }}` since the image lives in a private
+registry (`registry.gitlab.com/ipaluch/hnn`). That secret is **not**
+templated by the chart since it holds credentials — it's created by hand
+(see step 2 of "Install steps" below).
+
+There is no `namespace.yaml` template — the target namespace is supplied at
+install time via `helm install -n <namespace> --create-namespace`.
+
+## values.yaml — key settings
+
+- `image.repository` / `image.tag` / `image.pullSecretName` — where the
+  image comes from and which Secret to pull it with.
+- `persistence.claimName` / `accessMode` / `storage` — PVC identity and
+  size. `ReadWriteOnce`: the training Job and the TensorBoard Deployment
+  can only both mount it if the scheduler colocates them on the same node
+  (default on single-node/dev clusters). Multi-node clusters need either a
+  `storageClassName` supporting `ReadWriteMany`, or a `nodeSelector`/
+  `nodeAffinity` pin on both workloads. Bump `storage` if sweeping many
+  Optuna trials — each trial writes its own `artifacts/trial_<n>_<timestamp>/`
+  plus a `runs/<run_tag>/` TensorBoard event log.
+- `config.dbPath` / `config.tbLogDir` — paths on the PVC mount that
+  override `database.py`'s legacy `/home/jovyan` default and `HNN.py`'s
+  relative `runs` default.
+- `config.nTrials` / `config.studyName` — `run_study.py`'s
+  `--n-trials`/`--study-name` defaults. Change trial count or study name
+  with `helm upgrade ... --set config.nTrials=...` (or an override file),
+  no image rebuild needed — just re-run the Job afterward (Jobs are
+  immutable, so it needs a delete + `helm upgrade` reapply).
+- `training.resources` / `tensorboard.resources` — CPU/memory
+  requests/limits per workload. CPU-only, no GPU nodeSelector/resources.
+- `tensorboard.replicas` / `tensorboard.service.type` / `.port`.
 
 ## Prerequisites
 
-- `kubectl`, pointed at the target cluster/context.
+- `kubectl` and `helm`, pointed at the target cluster/context.
 - `docker`, with push access to `registry.gitlab.com/ipaluch/hnn` (or
-  whatever registry you retarget the image to).
+  whatever registry you retarget the image to via `values.image.repository`).
 - A GitLab **deploy token** or personal access token with `read_registry`
   scope for that project — the registry is private, so the cluster needs
   credentials to pull the image (see step 2 below).
@@ -44,14 +74,13 @@ in step 2 below.
    docker build -t registry.gitlab.com/ipaluch/hnn:latest .
    docker push registry.gitlab.com/ipaluch/hnn:latest
    ```
-   (Override the tag via the `images:` transformer in
-   `k8s/kustomization.yaml` if you're using a different registry/tag.)
+   (Override `image.repository`/`image.tag` in `values.yaml` or via
+   `--set` if you're using a different registry/tag.)
 
 2. **Create the namespace and the image-pull secret.** The namespace must
-   exist first since the secret is namespaced; the Job/Deployment manifests
-   already reference this secret name via `imagePullSecrets`:
+   exist first since the secret is namespaced:
    ```
-   kubectl apply -f k8s/namespace.yaml
+   kubectl create namespace hnn
    kubectl create secret docker-registry hnn-registry-credentials \
      --docker-server=registry.gitlab.com \
      --docker-username=<gitlab-deploy-token-username> \
@@ -59,9 +88,9 @@ in step 2 below.
      -n hnn
    ```
 
-3. **Apply everything else:**
+3. **Install the chart:**
    ```
-   kubectl apply -k k8s/
+   helm upgrade --install hnn k8s/ -n hnn
    ```
 
 4. **Watch the training Job:**
@@ -75,31 +104,3 @@ in step 2 below.
    kubectl port-forward -n hnn svc/hnn-tensorboard 6006:6006
    ```
    then open http://localhost:6006.
-
-## Changing trial count / study name
-
-Edit the `hnn-config` ConfigMap (`HNN_N_TRIALS` / `HNN_STUDY_NAME`), then
-re-run the Job — no image rebuild needed:
-```
-kubectl edit configmap hnn-config -n hnn
-kubectl delete job hnn-training -n hnn   # Jobs are immutable; delete + reapply
-kubectl apply -k k8s/
-```
-
-## Cleanup
-
-```
-kubectl delete -k k8s/
-kubectl delete secret hnn-registry-credentials -n hnn
-kubectl delete namespace hnn   # also removes the PVC and its data
-```
-
-## Known limitations
-
-- PVC is `ReadWriteOnce`, so the Job and the TensorBoard Deployment can
-  only both mount it if the scheduler colocates them on the same node
-  (default behavior on single-node/dev clusters). Multi-node clusters need
-  either a `storageClassName` supporting `ReadWriteMany` or a
-  `nodeSelector`/`nodeAffinity` pin.
-- CPU-only — no GPU nodeSelector/resources.
-- No CI yet — build/push (step 1 above) is a manual step.

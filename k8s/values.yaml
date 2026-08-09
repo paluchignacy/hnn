@@ -1,0 +1,50 @@
+image:
+  repository: registry.gitlab.com/ipaluch/hnn
+  tag: latest
+  pullSecretName: hnn-registry-credentials
+
+persistence:
+  claimName: hnn-data
+  # ReadWriteOnce: the training Job and the TensorBoard Deployment can only
+  # both mount it if the scheduler colocates them on the same node (default
+  # on single-node/dev clusters). Multi-node clusters need either a
+  # storageClassName supporting ReadWriteMany, or a nodeSelector/
+  # nodeAffinity pin on both workloads.
+  accessMode: ReadWriteOnce
+  # Bump if sweeping many Optuna trials — each trial writes its own
+  # artifacts/trial_<n>_<timestamp>/ subdir plus a runs/<run_tag>/
+  # TensorBoard event log.
+  storage: 5Gi
+
+config:
+  # scripts/database.py: overrides the (broken, legacy /home/jovyan) default.
+  dbPath: /data/hnn_results.sqlite
+  # scripts/HNN.py: TensorBoard log root (default "runs", relative to cwd).
+  tbLogDir: /data/runs
+  # scripts/run_study.py --n-trials/--study-name defaults. Editable via
+  # `helm upgrade --set config.nTrials=...` or a values override file, no
+  # image rebuild needed.
+  nTrials: 20
+  studyName: staticfields-E01-local
+
+training:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+tensorboard:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  service:
+    type: ClusterIP
+    port: 6006

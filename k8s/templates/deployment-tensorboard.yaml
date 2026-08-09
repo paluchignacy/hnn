@@ -2,8 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: hnn-tensorboard
+  labels:
+    {{- include "hnn.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.tensorboard.replicas }}
   selector:
     matchLabels:
       app: hnn
@@ -15,10 +17,10 @@ spec:
         component: tensorboard
     spec:
       imagePullSecrets:
-        - name: hnn-registry-credentials
+        - name: {{ .Values.image.pullSecretName }}
       containers:
         - name: tensorboard
-          image: registry.gitlab.com/ipaluch/hnn:latest
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - tensorboard
             - --logdir
@@ -26,20 +28,15 @@ spec:
             - --host
             - "0.0.0.0"
             - --port
-            - "6006"
+            - {{ .Values.tensorboard.service.port | quote }}
           ports:
-            - containerPort: 6006
+            - containerPort: {{ .Values.tensorboard.service.port }}
           volumeMounts:
             - name: hnn-data
               mountPath: /data
           resources:
-            requests:
-              cpu: "100m"
-              memory: 256Mi
-            limits:
-              cpu: "500m"
-              memory: 512Mi
+            {{- toYaml .Values.tensorboard.resources | nindent 12 }}
       volumes:
         - name: hnn-data
           persistentVolumeClaim:
-            claimName: hnn-data
+            claimName: {{ .Values.persistence.claimName }}

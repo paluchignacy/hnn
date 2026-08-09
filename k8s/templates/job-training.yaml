@@ -2,24 +2,23 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: hnn-training
+  labels:
+    {{- include "hnn.labels" . | nindent 4 }}
 spec:
   # Fail loud rather than silently retrying against a partially-written
   # SQLite file — database.py assumes a single sequential writer.
   backoffLimit: 0
   template:
+    metadata:
+      labels:
+        {{- include "hnn.labels" . | nindent 8 }}
     spec:
       restartPolicy: Never
-      # registry.gitlab.com/ipaluch/hnn is a private registry — this secret
-      # must exist in the namespace before applying (see README.md
-      # "Deployment (Kubernetes)" for the `kubectl create secret
-      # docker-registry` command).
       imagePullSecrets:
-        - name: hnn-registry-credentials
+        - name: {{ .Values.image.pullSecretName }}
       containers:
         - name: hnn-training
-          image: registry.gitlab.com/ipaluch/hnn:latest
-          # n-trials/study-name come from the hnn-config ConfigMap
-          # (HNN_N_TRIALS / HNN_STUDY_NAME) via envFrom below.
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - python
             - /app/scripts/run_study.py
@@ -34,13 +33,8 @@ spec:
             - name: hnn-data
               mountPath: /data
           resources:
-            requests:
-              cpu: "1"
-              memory: 2Gi
-            limits:
-              cpu: "2"
-              memory: 4Gi
+            {{- toYaml .Values.training.resources | nindent 12 }}
       volumes:
         - name: hnn-data
           persistentVolumeClaim:
-            claimName: hnn-data
+            claimName: {{ .Values.persistence.claimName }}

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hnn-config
+  labels:
+    {{- include "hnn.labels" . | nindent 4 }}
+data:
+  HNN_DB_PATH: {{ .Values.config.dbPath | quote }}
+  HNN_TB_LOG_DIR: {{ .Values.config.tbLogDir | quote }}
+  HNN_N_TRIALS: {{ .Values.config.nTrials | quote }}
+  HNN_STUDY_NAME: {{ .Values.config.studyName | quote }}
