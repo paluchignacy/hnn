@@ -1,6 +1,7 @@
 import torch
 from torch import nn
 
+
 class HamiltonianNN(nn.Module):
     """
     Structured (physics-informed) Hamiltonian network for a charged particle
@@ -10,12 +11,7 @@ class HamiltonianNN(nn.Module):
     analytically, matching physics.compute_true_hamiltonian.
     """
 
-    def __init__(
-        self,
-        hidden_dim: int = 128,
-        q_charge: float = 1.0,
-        m_mass: float = 1.0
-    ):
+    def __init__(self, hidden_dim: int = 128, q_charge: float = 1.0, m_mass: float = 1.0):
         super().__init__()
         self.q_charge = q_charge
         self.m_mass = m_mass
@@ -24,14 +20,14 @@ class HamiltonianNN(nn.Module):
             nn.Tanh(),
             nn.Linear(hidden_dim, hidden_dim),
             nn.Tanh(),
-            nn.Linear(hidden_dim, 3)
+            nn.Linear(hidden_dim, 3),
         )
         self.scalar_potential_net = nn.Sequential(
             nn.Linear(3, hidden_dim),
             nn.Tanh(),
             nn.Linear(hidden_dim, hidden_dim),
             nn.Tanh(),
-            nn.Linear(hidden_dim, 1)
+            nn.Linear(hidden_dim, 1),
         )
 
     def forward(self, qp_tensor: torch.Tensor) -> torch.Tensor:
@@ -40,5 +36,5 @@ class HamiltonianNN(nn.Module):
         A = self.vector_potential_net(q)
         phi = self.scalar_potential_net(q)
         p_mech = p_can - self.q_charge * A
-        kinetic = 0.5 * (p_mech ** 2).sum(dim=1, keepdim=True) / self.m_mass
+        kinetic = 0.5 * (p_mech**2).sum(dim=1, keepdim=True) / self.m_mass
         return kinetic + self.q_charge * phi

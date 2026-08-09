@@ -11,3 +11,4 @@ class Config:
             f'https://projects.task.gda.pl/api/v4/projects/{project_id}/ml/mlflow/'
         )
         self.MLFLOW_TRACKING_TOKEN = token
+

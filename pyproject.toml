@@ -1,0 +1,35 @@
+[tool.ruff]
+line-length = 100
+extend-exclude = ["scripts/gateway_wrapper.py", "scripts/config.py", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.pylint.main]
+ignore-paths = ["scripts/gateway_wrapper.py", "scripts/config.py", "notebooks"]
+
+[tool.pylint.format]
+max-line-length = 100
+
+[tool.pylint."messages control"]
+disable = [
+    "missing-module-docstring",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "logging-fstring-interpolation",
+]
+
+[tool.pylint.basic]
+good-names = [
+    "q", "p", "t", "dt", "A", "B", "E", "H",
+    "m", "i", "j", "k", "n", "ax", "fig", "e",
+]
+
+[tool.pylint.design]
+max-args = 15
+max-locals = 30
+max-positional-arguments = 15
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]

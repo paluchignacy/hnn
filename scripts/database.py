@@ -1,11 +1,10 @@
-import os
-import sqlite3
 import datetime
 import logging
+import os
+import sqlite3
 
 logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
 
@@ -35,6 +34,7 @@ CREATE TABLE IF NOT EXISTS runs_minimal (
 );
 """
 
+
 def _open():
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=60)
@@ -44,19 +44,41 @@ def _open():
     cur.execute("PRAGMA busy_timeout=60000;")
     return con, cur
 
+
 def init_db():
     con, cur = _open()
     cur.execute(DDL)
     con.commit()
     con.close()
 
-def insert_run_minimal(*, 
-                       t_end, timestep, epochs, learning_rate,
-                       batch_size, optimizer, hnn_hidden_dim,
-                       final_test_loss_mse, time_to_tolerance, hamiltonian_error,
-                       trajectory_mse_max, hamiltonian_drift, hamiltonian_drift_pred, hamiltonian_loss_weight,
-                       E_x, E_y, E_z, B_x, B_y, B_z, init_vx, init_vy, init_vz,
-                       enable_db: bool = True):
+
+def insert_run_minimal(
+    *,
+    t_end,
+    timestep,
+    epochs,
+    learning_rate,
+    batch_size,
+    optimizer,
+    hnn_hidden_dim,
+    final_test_loss_mse,
+    time_to_tolerance,
+    hamiltonian_error,
+    trajectory_mse_max,
+    hamiltonian_drift,
+    hamiltonian_drift_pred,
+    hamiltonian_loss_weight,
+    E_x,
+    E_y,
+    E_z,
+    B_x,
+    B_y,
+    B_z,
+    init_vx,
+    init_vy,
+    init_vz,
+    enable_db: bool = True,
+):
     if not enable_db or os.getenv("HNN_DB_DISABLE") == "1":
         logger.info("DB insert disabled (enable_db=False lub HNN_DB_DISABLE=1). Skipping.")
         return
@@ -77,9 +99,15 @@ def insert_run_minimal(*,
         "hamiltonian_drift": float(hamiltonian_drift),
         "hamiltonian_drift_pred": float(hamiltonian_drift_pred),
         "hamiltonian_loss_weight": float(hamiltonian_loss_weight),
-        "E_x": float(E_x), "E_y": float(E_y), "E_z": float(E_z),
-        "B_x": float(B_x), "B_y": float(B_y), "B_z": float(B_z),
-        "init_vx": float(init_vx), "init_vy": float(init_vy), "init_vz": float(init_vz),
+        "E_x": float(E_x),
+        "E_y": float(E_y),
+        "E_z": float(E_z),
+        "B_x": float(B_x),
+        "B_y": float(B_y),
+        "B_z": float(B_z),
+        "init_vx": float(init_vx),
+        "init_vy": float(init_vy),
+        "init_vz": float(init_vz),
     }
 
     cols = ",".join(row.keys())

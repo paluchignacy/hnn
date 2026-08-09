@@ -1,6 +1,7 @@
+from typing import Callable, Tuple
+
 import numpy as np
 import torch
-from typing import Tuple, Callable
 
 PHYSICS_DTYPE = np.float64
 
@@ -18,16 +19,11 @@ def get_vector_potential(q: np.ndarray, B_vec: np.ndarray) -> np.ndarray:
 
 
 def hamiltonian_dynamics(
-    t: float,
-    Y: np.ndarray,
-    q_val: float,
-    m_val: float,
-    E_vec: np.ndarray,
-    B_vec: np.ndarray
+    t: float, Y: np.ndarray, q_val: float, m_val: float, E_vec: np.ndarray, B_vec: np.ndarray
 ) -> np.ndarray:
     """
     ODE for charged particle in electromagnetic fields using canonical coordinates.
-    
+
     dq/dt = ∂H/∂p_can = p_mech/m = (p_can - q*A)/m
     dp_can/dt = -∂H/∂q = q*(E + v × B)
     """
@@ -42,9 +38,7 @@ def hamiltonian_dynamics(
 
 
 def integrate_leapfrog(
-    dynamics_fn: Callable[[float, np.ndarray], np.ndarray],
-    t_eval: np.ndarray,
-    y0: np.ndarray
+    dynamics_fn: Callable[[float, np.ndarray], np.ndarray], t_eval: np.ndarray, y0: np.ndarray
 ) -> np.ndarray:
     """
     Symplectic leapfrog (kick-drift-kick / Stormer-Verlet) integration of
@@ -84,12 +78,12 @@ def compute_true_hamiltonian(
     q_charge: float,
     m_mass: float,
     E_field: np.ndarray,
-    B_field: np.ndarray
+    B_field: np.ndarray,
 ) -> torch.Tensor:
     """
     Compute true Hamiltonian: H(q,p_can) = (p_can - q*A(q))^2/(2m) + q*phi(q)
     where phi(q) = -E·q (scalar potential for uniform E field).
-    
+
     Calculations in float64 for numerical stability.
     """
     q = q_tensor.detach().cpu().numpy().astype(PHYSICS_DTYPE)
@@ -100,7 +94,7 @@ def compute_true_hamiltonian(
     A = get_vector_potential(q, B)
     p_mech = p_can - q_charge * A
     kinetic_energy = 0.5 * np.sum(p_mech**2, axis=1) / m_mass
-    phi_q = -(E[0]*q[:,0] + E[1]*q[:,1] + E[2]*q[:,2])
+    phi_q = -(E[0] * q[:, 0] + E[1] * q[:, 1] + E[2] * q[:, 2])
     H_values = kinetic_energy + q_charge * phi_q
     return torch.from_numpy(H_values.astype(np.float32))
 
@@ -111,7 +105,7 @@ def decompose_true_hamiltonian(
     q_charge: float,
     m_mass: float,
     E_field: np.ndarray,
-    B_field: np.ndarray
+    B_field: np.ndarray,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Decompose Hamiltonian into kinetic and potential energy components.
@@ -124,16 +118,12 @@ def decompose_true_hamiltonian(
     A = get_vector_potential(q, B)
     p_mech = p_can - q_charge * A
     kinetic = 0.5 * np.sum(p_mech**2, axis=1) / m_mass
-    potential = q_charge * (-(E[0]*q[:,0] + E[1]*q[:,1] + E[2]*q[:,2]))
+    potential = q_charge * (-(E[0] * q[:, 0] + E[1] * q[:, 1] + E[2] * q[:, 2]))
     return kinetic, potential
 
 
 def compute_canonical_momentum(
-    position: np.ndarray,
-    velocity: np.ndarray,
-    q_charge: float,
-    m_mass: float,
-    B_field: np.ndarray
+    position: np.ndarray, velocity: np.ndarray, q_charge: float, m_mass: float, B_field: np.ndarray
 ) -> np.ndarray:
     """
     Convert mechanical momentum to canonical momentum.
@@ -146,10 +136,7 @@ def compute_canonical_momentum(
 
 
 def compute_mechanical_momentum(
-    p_can: np.ndarray,
-    position: np.ndarray,
-    q_charge: float,
-    B_field: np.ndarray
+    p_can: np.ndarray, position: np.ndarray, q_charge: float, B_field: np.ndarray
 ) -> np.ndarray:
     """
     Convert canonical momentum to mechanical momentum.
@@ -161,11 +148,7 @@ def compute_mechanical_momentum(
 
 
 def compute_velocity_from_canonical(
-    p_can: np.ndarray,
-    q_charge: float,
-    m_mass: float,
-    B_field: np.ndarray,
-    position: np.ndarray
+    p_can: np.ndarray, q_charge: float, m_mass: float, B_field: np.ndarray, position: np.ndarray
 ) -> np.ndarray:
     """
     Compute velocity from canonical momentum.
@@ -176,10 +159,7 @@ def compute_velocity_from_canonical(
 
 
 def lorentz_force(
-    velocity: np.ndarray,
-    E_field: np.ndarray,
-    B_field: np.ndarray,
-    q_charge: float = 1.0
+    velocity: np.ndarray, E_field: np.ndarray, B_field: np.ndarray, q_charge: float = 1.0
 ) -> np.ndarray:
     """
     Compute Lorentz force: F = q*(E + v × B)
@@ -190,21 +170,14 @@ def lorentz_force(
     return q_charge * (E + np.cross(v, B))
 
 
-def cyclotron_frequency(
-    B_magnitude: float,
-    q_charge: float = 1.0,
-    m_mass: float = 1.0
-) -> float:
+def cyclotron_frequency(B_magnitude: float, q_charge: float = 1.0, m_mass: float = 1.0) -> float:
     """
     Compute cyclotron (Larmor) frequency: ω = q*B/m
     """
     return q_charge * B_magnitude / m_mass
 
 
-def drift_velocity(
-    E_field: np.ndarray,
-    B_field: np.ndarray
-) -> np.ndarray:
+def drift_velocity(E_field: np.ndarray, B_field: np.ndarray) -> np.ndarray:
     """
     Compute E×B drift velocity: v_d = (E × B) / B²
     """

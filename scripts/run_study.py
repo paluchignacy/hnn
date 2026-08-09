@@ -13,20 +13,22 @@ Usage:
     python run_study.py --n-trials 20
     tensorboard --logdir runs   # in another terminal
 """
+
 import argparse
 import logging
 import os
 
 import optuna
-
-from HNN import objective_function
 from database import init_db
+from HNN import objective_function
 
 logger = logging.getLogger(__name__)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the HNN Optuna study locally and sequentially")
+    parser = argparse.ArgumentParser(
+        description="Run the HNN Optuna study locally and sequentially"
+    )
     parser.add_argument("--n-trials", type=int, default=int(os.environ.get("HNN_N_TRIALS", 20)))
     parser.add_argument(
         "--study-name", type=str, default=os.environ.get("HNN_STUDY_NAME", "staticfields-E01-local")

@@ -96,6 +96,16 @@ multi-writer safety.
   standalone training run with a live matplotlib window (loss curves +
   H_pred vs H_true), no TensorBoard/Optuna/DB needed.
 
+## Code Quality & Linting
+
+Do NOT run flake8, black, pylint, or isort. Use ONLY these exact commands:
+
+1. **Linting & Auto-fix:** `ruff check . --fix`
+2. **Formatting:** `ruff format .`
+3. **Type Checking:** `mypy .`
+
+Rule: Run these three checks before marking any task as completed.
+
 ## Deployment (k8s/)
 
 Plain declarative manifests, no Helm, tied together with a light
