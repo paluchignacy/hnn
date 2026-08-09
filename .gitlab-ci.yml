@@ -1,0 +1,32 @@
+# Builds and pushes the training image on every push to refactoring (or a
+# tag), replacing the manual `docker build`/`docker push` in k8s/README.md
+# step 1. Targets refactoring, not main: main is still on the pre-refactor
+# codebase and has no Dockerfile/k8s/ yet.
+#
+# Requires two masked/protected CI/CD variables (Settings > CI/CD >
+# Variables), a write_registry-scoped deploy token for
+# registry.gitlab.com/ipaluch/hnn — separate from the read_registry deploy
+# token already used for the cluster's hnn-registry-credentials pull secret:
+#   HNN_REGISTRY_PUSH_USER  — deploy token username
+#   HNN_REGISTRY_PUSH_TOKEN — deploy token password
+build-image:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:debug
+    entrypoint: [""]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "refactoring"'
+    - if: '$CI_COMMIT_TAG'
+  variables:
+    IMAGE: registry.gitlab.com/ipaluch/hnn
+  script:
+    - mkdir -p /kaniko/.docker
+    - >
+      echo "{\"auths\":{\"registry.gitlab.com\":{\"username\":\"$HNN_REGISTRY_PUSH_USER\",\"password\":\"$HNN_REGISTRY_PUSH_TOKEN\"}}}"
+      > /kaniko/.docker/config.json
+    - >
+      /kaniko/executor
+      --context "${CI_PROJECT_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+      --destination "${IMAGE}:${CI_COMMIT_TAG:-latest}"
+      --destination "${IMAGE}:${CI_COMMIT_SHORT_SHA}"

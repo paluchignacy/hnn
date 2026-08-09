@@ -61,21 +61,25 @@ install time via `helm install -n <namespace> --create-namespace`.
 ## Prerequisites
 
 - `kubectl` and `helm`, pointed at the target cluster/context.
-- `docker`, with push access to `registry.gitlab.com/ipaluch/hnn` (or
-  whatever registry you retarget the image to via `values.image.repository`).
 - A GitLab **deploy token** or personal access token with `read_registry`
   scope for that project — the registry is private, so the cluster needs
   credentials to pull the image (see step 2 below).
+- `docker`, only if you need to build/push the image manually (see step 1) —
+  not required for a normal install, since `.gitlab-ci.yml` builds and
+  pushes `registry.gitlab.com/ipaluch/hnn:latest` on every push to
+  `refactoring` (or on a tag).
 
 ## Install steps
 
-1. **Build & push the image:**
+1. **Build & push the image.** Normally nothing to do here — the
+   `.gitlab-ci.yml` pipeline builds and pushes
+   `registry.gitlab.com/ipaluch/hnn:latest` on every push to `refactoring`
+   (or on a tag). To build/push manually instead (e.g. a different
+   registry/tag via `--set image.repository=...`/`image.tag=...`):
    ```
    docker build -t registry.gitlab.com/ipaluch/hnn:latest .
    docker push registry.gitlab.com/ipaluch/hnn:latest
    ```
-   (Override `image.repository`/`image.tag` in `values.yaml` or via
-   `--set` if you're using a different registry/tag.)
 
 2. **Create the namespace and the image-pull secret.** The namespace must
    exist first since the secret is namespaced:

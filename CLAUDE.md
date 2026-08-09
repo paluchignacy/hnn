@@ -138,20 +138,26 @@ same node (default behavior on single-node/dev clusters). Multi-node
 clusters need either a `storageClassName` supporting `ReadWriteMany` or a
 `nodeSelector`/`nodeAffinity` pin.
 
-No CI yet — build and push the image manually:
-`docker build -t registry.gitlab.com/ipaluch/hnn:latest .` then `docker push
-registry.gitlab.com/ipaluch/hnn:latest` (override the tag via the `images:`
-transformer in `k8s/kustomization.yaml`). `live_training_dashboard.py` is
-**not** containerized — it needs an interactive matplotlib window
-(`plt.ion()`/`plt.show()`), stays a local dev-only tool.
+`.gitlab-ci.yml` builds and pushes the image via Kaniko on every push to
+`refactoring` (or on a tag) — not `main`, which is still pre-refactor and has
+no `Dockerfile`/`k8s/` yet — so the manual `docker build`/`docker push` is
+only needed for local/off-branch testing (see `k8s/README.md` "Install
+steps").
+The pipeline needs `HNN_REGISTRY_PUSH_USER`/`HNN_REGISTRY_PUSH_TOKEN` CI/CD
+variables (a `write_registry`-scoped deploy token), separate from the
+`read_registry` token used for the cluster's `hnn-registry-credentials` pull
+secret. `live_training_dashboard.py` is **not** containerized — it needs an
+interactive matplotlib window (`plt.ion()`/`plt.show()`), stays a local
+dev-only tool.
 
 ## Known open items
 
 - See `TODO.md` for the current blocker: the Helm chart deploys cleanly but
   pods can't start because `registry.gitlab.com/ipaluch/hnn:latest` has
-  never been pushed to the registry.
-- CI pipeline to build/push the `k8s/` image automatically — not yet added,
-  build/push is a manual step for now (see "Deployment" above).
+  never been pushed to the registry — `.gitlab-ci.yml` now builds/pushes it
+  automatically on push to `refactoring`/tags, but needs the `HNN_REGISTRY_PUSH_USER`/
+  `HNN_REGISTRY_PUSH_TOKEN` CI/CD variables set (a `write_registry` deploy
+  token) before it can run.
 - **First-deploy manual step**: the `hnn-registry-credentials` image-pull
   Secret must be created by hand with real GitLab registry credentials
   before the first `kubectl apply -k k8s/` on a new cluster (command in
