@@ -424,10 +424,6 @@ def generate_and_log_plots(
     traj2d_path = os.path.join(output_dir, f"trajectory_xy_{slug}_B{B_label}.png")
     plt.savefig(traj2d_path)
     plt.close()
-    try:
-        mlflow.log_artifact(traj2d_path)
-    except Exception:
-        pass
 
     # Phase space plots
     if qp_pred is not None and qp_true is not None:
@@ -457,10 +453,6 @@ def generate_and_log_plots(
             )
             plt.savefig(fpath)
             plt.close()
-            try:
-                mlflow.log_artifact(fpath)
-            except Exception:
-                pass
 
 
 def make_combined_plots(
@@ -527,10 +519,6 @@ def make_combined_plots(
     pA = os.path.join(output_dir, "combined_hamiltonian_aligned_true_pred.png")
     plt.savefig(pA)
     plt.close()
-    try:
-        mlflow.log_artifact(pA)
-    except Exception:
-        pass
 
     plt.figure(figsize=(7.5, 4.5))
     for k in keys:
@@ -549,10 +537,6 @@ def make_combined_plots(
     pB = os.path.join(output_dir, "combined_mse_positions.png")
     plt.savefig(pB)
     plt.close()
-    try:
-        mlflow.log_artifact(pB)
-    except Exception:
-        pass
 
     if add_hamiltonian_error_plot:
         plt.figure(figsize=(7.5, 4.5))
@@ -572,10 +556,6 @@ def make_combined_plots(
         pC = os.path.join(output_dir, "combined_hamiltonian_abs_error.png")
         plt.savefig(pC)
         plt.close()
-        try:
-            mlflow.log_artifact(pC)
-        except Exception:
-            pass
 
 
 def reset_artifacts_dir(path: str = "artifacts"):
@@ -821,17 +801,7 @@ def ml_main(
     return result, model
 
 
-def objective_function_for_dask_worker(
-    trial: optuna.trial.Trial, mlflow_project_id: str, mlflow_tracking_token: str
-) -> float:
-    os.environ["MLFLOW_TRACKING_URI"] = (
-        f"https://projects.task.gda.pl/api/v4/projects/{mlflow_project_id}/ml/mlflow/"
-    )
-    os.environ["MLFLOW_TRACKING_TOKEN"] = mlflow_tracking_token
-
-    optuna_mlflow_experiment_name = "staticfields-E01"
-    mlflow.set_experiment(optuna_mlflow_experiment_name)
-
+def objective_function(trial: optuna.trial.Trial) -> float:
     epochs = trial.suggest_int("epochs", 40, 60)
     learning_rate = trial.suggest_float("learning_rate", 1e-5, 1.2e-3, log=True)
     batch_size = trial.suggest_categorical("batch_size", [128, 256])
@@ -846,86 +816,61 @@ def objective_function_for_dask_worker(
     timestamp_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
     init_db()
+    reset_artifacts_dir("artifacts")
 
-    with mlflow.start_run(run_name=f"trial_{trial.number}_{timestamp_str}") as run:
-        reset_artifacts_dir("artifacts")
+    series_map: dict[str, dict[str, np.ndarray]] = {}
+    losses = []
 
-        run_id = run.info.run_id
-        trial.set_user_attr("mlflow_run_id", run_id)
+    for Ex in E_values:
+        E_vec = (Ex, 0.0, 0.0)
+        B_vec = (0.0, 0.0, 0.0)
 
-        mlflow.log_params(
-            {
-                "optuna/epochs": epochs,
-                "optuna/learning_rate": learning_rate,
-                "optuna/batch_size": batch_size,
-                "optuna/optimizer": optimizer,
-                "optuna/hnn_hidden_dim": hnn_hidden_dim,
-                "optuna/hamiltonian_loss_weight": hamiltonian_loss_weight,
-                "t_end": t_end,
-                "timestep": fixed_timestep,
-                "E_values_x": ",".join(str(e) for e in E_values),
-                "B_fixed_z": 0.0,
-            }
+        result, model = ml_main(
+            epochs=epochs,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            optimizer=optimizer,
+            hnn_hidden_dim=hnn_hidden_dim,
+            timestamp_str=timestamp_str,
+            timestep=fixed_timestep,
+            t_end=t_end,
+            trial=trial,
+            hamiltonian_loss_weight=hamiltonian_loss_weight,
+            E_field_vec=E_vec,
+            B_field_vec=B_vec,
+            series_sink=series_map,
         )
-        mlflow.set_tag("optuna_study_name", trial.study.study_name)
+        losses.append(result["final_test_loss_mse"])
 
-        series_map: dict[str, dict[str, np.ndarray]] = {}
-        losses = []
+        insert_run_minimal(
+            t_end=t_end,
+            timestep=fixed_timestep,
+            epochs=epochs,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            optimizer=optimizer,
+            hnn_hidden_dim=hnn_hidden_dim,
+            final_test_loss_mse=result["final_test_loss_mse"],
+            time_to_tolerance=result["time_to_tolerance"],
+            hamiltonian_error=result["hamiltonian_error"],
+            trajectory_mse_max=result["trajectory_mse_max"],
+            hamiltonian_drift=result["hamiltonian_drift"],
+            hamiltonian_drift_pred=result["hamiltonian_drift_pred"],
+            hamiltonian_loss_weight=hamiltonian_loss_weight,
+            E_x=result["E_x"],
+            E_y=result["E_y"],
+            E_z=result["E_z"],
+            B_x=result["B_x"],
+            B_y=result["B_y"],
+            B_z=result["B_z"],
+            init_vx=result["init_vx"],
+            init_vy=result["init_vy"],
+            init_vz=result["init_vz"],
+        )
 
-        for Ex in E_values:
-            E_vec = (Ex, 0.0, 0.0)
-            B_vec = (0.0, 0.0, 0.0)
+    if len(series_map) > 0:
+        make_combined_plots(series_map, output_dir="artifacts")
+    else:
+        logger.warning("series_map is empty — skipping combined plots.")
 
-            result, model = ml_main(
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                optimizer=optimizer,
-                hnn_hidden_dim=hnn_hidden_dim,
-                timestamp_str=timestamp_str,
-                timestep=fixed_timestep,
-                t_end=t_end,
-                trial=trial,
-                hamiltonian_loss_weight=hamiltonian_loss_weight,
-                E_field_vec=E_vec,
-                B_field_vec=B_vec,
-                series_sink=series_map,
-            )
-            losses.append(result["final_test_loss_mse"])
-
-            insert_run_minimal(
-                t_end=t_end,
-                timestep=fixed_timestep,
-                epochs=epochs,
-                learning_rate=learning_rate,
-                batch_size=batch_size,
-                optimizer=optimizer,
-                hnn_hidden_dim=hnn_hidden_dim,
-                final_test_loss_mse=result["final_test_loss_mse"],
-                time_to_tolerance=result["time_to_tolerance"],
-                hamiltonian_error=result["hamiltonian_error"],
-                trajectory_mse_max=result["trajectory_mse_max"],
-                hamiltonian_drift=result["hamiltonian_drift"],
-                hamiltonian_drift_pred=result["hamiltonian_drift_pred"],
-                hamiltonian_loss_weight=hamiltonian_loss_weight,
-                E_x=result["E_x"],
-                E_y=result["E_y"],
-                E_z=result["E_z"],
-                B_x=result["B_x"],
-                B_y=result["B_y"],
-                B_z=result["B_z"],
-                init_vx=result["init_vx"],
-                init_vy=result["init_vy"],
-                init_vz=result["init_vz"],
-            )
-
-            mlflow.log_metrics(
-                {f"{k}_Ex{Ex:g}": v for k, v in result.items() if isinstance(v, (int, float))}
-            )
-
-        if len(series_map) > 0:
-            make_combined_plots(series_map, output_dir="artifacts")
-        else:
-            logger.warning("series_map is empty — skipping combined plots.")
-
-        return losses[-1] if len(losses) > 0 else float("nan")
+    return losses[-1] if len(losses) > 0 else float("nan")
