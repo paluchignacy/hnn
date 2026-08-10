@@ -152,7 +152,7 @@ dev-only tool.
 
 ## Known open items
 
-- See `TODO.md` for the current blocker: the Helm chart deploys cleanly but
+- Current blocker: the Helm chart deploys cleanly but
   pods can't start because `registry.gitlab.com/ipaluch/hnn:latest` has
   never been pushed to the registry — `.gitlab-ci.yml` now builds/pushes it
   automatically on push to `refactoring`/tags, but needs the `HNN_REGISTRY_PUSH_USER`/
@@ -185,3 +185,15 @@ follow-up or refinement), proactively:
 
 This can only be a suggestion — there's no mechanism to end a session
 unilaterally; the user has to act on it.
+
+## Agent skills
+
+### Issue tracker
+
+Issues tracked as GitLab issues on gitlab.com/ipaluch/hnn, using the `glab`
+CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context layout — `CONTEXT.md` + `docs/adr/` at repo root (created
+lazily by `/domain-modeling` when needed). See `docs/agents/domain.md`.
