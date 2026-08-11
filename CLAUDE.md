@@ -190,8 +190,8 @@ unilaterally; the user has to act on it.
 
 ### Issue tracker
 
-Issues tracked as GitLab issues on gitlab.com/ipaluch/hnn, using the `glab`
-CLI. See `docs/agents/issue-tracker.md`.
+Issues tracked as GitHub issues on github.com/paluchignacy/hnn, using the
+`gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
