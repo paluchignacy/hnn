@@ -1,5 +1,5 @@
 image:
-  repository: registry.gitlab.com/ipaluch/hnn
+  repository: ghcr.io/paluchignacy/hnn
   tag: latest
   pullSecretName: hnn-registry-credentials
 

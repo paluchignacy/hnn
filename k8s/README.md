@@ -27,7 +27,7 @@ Helm chart (`k8s/` is the chart root — `Chart.yaml` + `values.yaml` +
 
 Both the Job and the Deployment reference `imagePullSecrets:
 {{ .Values.image.pullSecretName }}` since the image lives in a private
-registry (`registry.gitlab.com/ipaluch/hnn`). That secret is **not**
+registry (`ghcr.io/paluchignacy/hnn`). That secret is **not**
 templated by the chart since it holds credentials — it's created by hand
 (see step 2 of "Install steps" below).
 
@@ -61,24 +61,24 @@ install time via `helm install -n <namespace> --create-namespace`.
 ## Prerequisites
 
 - `kubectl` and `helm`, pointed at the target cluster/context.
-- A GitLab **deploy token** or personal access token with `read_registry`
-  scope for that project — the registry is private, so the cluster needs
-  credentials to pull the image (see step 2 below).
+- A GitHub **personal access token** with `read:packages` scope — the GHCR
+  package is private, so the cluster needs credentials to pull the image
+  (see step 2 below).
 - `docker`, only if you need to build/push the image manually (see step 1) —
-  not required for a normal install, since `.gitlab-ci.yml` builds and
-  pushes `registry.gitlab.com/ipaluch/hnn:latest` on every push to
-  `refactoring` (or on a tag).
+  not required for a normal install, since `.github/workflows/build.yml`
+  builds and pushes `ghcr.io/paluchignacy/hnn:latest` on every push to
+  `main` (or on a tag).
 
 ## Install steps
 
 1. **Build & push the image.** Normally nothing to do here — the
-   `.gitlab-ci.yml` pipeline builds and pushes
-   `registry.gitlab.com/ipaluch/hnn:latest` on every push to `refactoring`
-   (or on a tag). To build/push manually instead (e.g. a different
-   registry/tag via `--set image.repository=...`/`image.tag=...`):
+   `.github/workflows/build.yml` GitHub Actions workflow builds and pushes
+   `ghcr.io/paluchignacy/hnn:latest` on every push to `main` (or on a tag).
+   To build/push manually instead (e.g. a different registry/tag via
+   `--set image.repository=...`/`image.tag=...`):
    ```
-   docker build -t registry.gitlab.com/ipaluch/hnn:latest .
-   docker push registry.gitlab.com/ipaluch/hnn:latest
+   docker build -t ghcr.io/paluchignacy/hnn:latest .
+   docker push ghcr.io/paluchignacy/hnn:latest
    ```
 
 2. **Create the namespace and the image-pull secret.** The namespace must
@@ -86,9 +86,9 @@ install time via `helm install -n <namespace> --create-namespace`.
    ```
    kubectl create namespace hnn
    kubectl create secret docker-registry hnn-registry-credentials \
-     --docker-server=registry.gitlab.com \
-     --docker-username=<gitlab-deploy-token-username> \
-     --docker-password=<gitlab-deploy-token-or-pat> \
+     --docker-server=ghcr.io \
+     --docker-username=<github-username> \
+     --docker-password=<github-pat-with-read:packages> \
      -n hnn
    ```
 

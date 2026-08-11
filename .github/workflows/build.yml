@@ -1,0 +1,37 @@
+name: Build and push training image
+
+# Builds and pushes the training image on every push to main (or a tag),
+# replacing the manual `docker build`/`docker push` in k8s/README.md
+# step 1. Successor to the old GitLab/Kaniko pipeline (.gitlab-ci.yml,
+# registry.gitlab.com) now that source hosting has moved to GitHub.
+
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+            ${{ env.IMAGE }}:${{ github.sha }}

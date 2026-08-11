@@ -108,17 +108,18 @@ Rule: Run these three checks before marking any task as completed.
 
 ## Deployment (k8s/)
 
-Plain declarative manifests, no Helm, tied together with a light
-`kustomization.yaml` (`kubectl apply -k k8s/`):
+Helm chart (`k8s/` is the chart root — `Chart.yaml` + `values.yaml` +
+`templates/`), installed with `helm upgrade --install hnn k8s/ -n hnn`:
 - `pvc.yaml` — `hnn-data`, `ReadWriteOnce`, shared by both workloads below.
   Resolved the Postgres-vs-SQLite open decision in favor of **SQLite on this
   PVC** — zero changes to `database.py`, matches the existing
   single-sequential-writer assumption.
 - `configmap.yaml` — `HNN_DB_PATH=/data/hnn_results.sqlite`,
-  `HNN_TB_LOG_DIR=/data/runs`, `HNN_N_TRIALS`, `HNN_STUDY_NAME`. The latter
-  two are read by `run_study.py`'s `--n-trials`/`--study-name` argparse
-  defaults (`scripts/run_study.py`), so trial count/study name are edited
-  via the ConfigMap, not baked into the Job command or the image.
+  `HNN_TB_LOG_DIR=/data/runs`, `HNN_N_TRIALS`, `HNN_STUDY_NAME`, all sourced
+  from `values.config.*`. The latter two are read by `run_study.py`'s
+  `--n-trials`/`--study-name` argparse defaults (`scripts/run_study.py`),
+  so trial count/study name are edited via `values.yaml` (or `helm upgrade
+  --set`), not baked into the Job command or the image.
 - `job-training.yaml` — runs `run_study.py` once (`restartPolicy: Never`,
   `backoffLimit: 0`). `workingDir: /data` so `runs/`/`artifacts/` (both
   relative-to-cwd in `HNN.py`) land on the PVC with no code changes.
@@ -126,11 +127,11 @@ Plain declarative manifests, no Helm, tied together with a light
   `tensorboard --logdir /data/runs`, `ClusterIP` Service; view via
   `kubectl port-forward -n hnn svc/hnn-tensorboard 6006:6006`.
 
-Both workloads reference `imagePullSecrets: hnn-registry-credentials` since
-`registry.gitlab.com/ipaluch/hnn` is a private registry — that Secret must
-be created manually in the `hnn` namespace before `kubectl apply -k k8s/`
-(command in `k8s/README.md` → "Install steps"); it's not part of the
-kustomization since it holds credentials.
+Both workloads reference `imagePullSecrets: {{ .Values.image.pullSecretName }}`
+since `ghcr.io/paluchignacy/hnn` is a private GHCR package — that Secret
+must be created manually in the `hnn` namespace before `helm upgrade
+--install` (command in `k8s/README.md` → "Install steps"); it's not
+templated by the chart since it holds credentials.
 
 Known limitation: PVC is `ReadWriteOnce`, so the Job and the TensorBoard
 Deployment can only both mount it if the scheduler colocates them on the
@@ -138,29 +139,19 @@ same node (default behavior on single-node/dev clusters). Multi-node
 clusters need either a `storageClassName` supporting `ReadWriteMany` or a
 `nodeSelector`/`nodeAffinity` pin.
 
-`.gitlab-ci.yml` builds and pushes the image via Kaniko on every push to
-`refactoring` (or on a tag) — not `main`, which is still pre-refactor and has
-no `Dockerfile`/`k8s/` yet — so the manual `docker build`/`docker push` is
-only needed for local/off-branch testing (see `k8s/README.md` "Install
-steps").
-The pipeline needs `HNN_REGISTRY_PUSH_USER`/`HNN_REGISTRY_PUSH_TOKEN` CI/CD
-variables (a `write_registry`-scoped deploy token), separate from the
-`read_registry` token used for the cluster's `hnn-registry-credentials` pull
-secret. `live_training_dashboard.py` is **not** containerized — it needs an
-interactive matplotlib window (`plt.ion()`/`plt.show()`), stays a local
+`.github/workflows/build.yml` builds and pushes the image to GHCR on every
+push to `main` (or on a tag), using `secrets.GITHUB_TOKEN` (no manual
+registry credentials needed for the push side) — so the manual `docker
+build`/`docker push` in `k8s/README.md` is only needed for local/off-branch
+testing. `live_training_dashboard.py` is **not** containerized — it needs
+an interactive matplotlib window (`plt.ion()`/`plt.show()`), stays a local
 dev-only tool.
 
 ## Known open items
 
-- Current blocker: the Helm chart deploys cleanly but
-  pods can't start because `registry.gitlab.com/ipaluch/hnn:latest` has
-  never been pushed to the registry — `.gitlab-ci.yml` now builds/pushes it
-  automatically on push to `refactoring`/tags, but needs the `HNN_REGISTRY_PUSH_USER`/
-  `HNN_REGISTRY_PUSH_TOKEN` CI/CD variables set (a `write_registry` deploy
-  token) before it can run.
 - **First-deploy manual step**: the `hnn-registry-credentials` image-pull
-  Secret must be created by hand with real GitLab registry credentials
-  before the first `kubectl apply -k k8s/` on a new cluster (command in
+  Secret must be created by hand with a GitHub PAT (`read:packages` scope)
+  before the first `helm upgrade --install` on a new cluster (command in
   `k8s/README.md`). Not automatable from here since it requires the user's
   own token — flag this to whoever runs the first deploy.
 - `gateway_wrapper.py`, `config.py`, `notebooks/submit_example.ipynb` are
