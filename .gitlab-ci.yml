@@ -1,7 +1,5 @@
-# Builds and pushes the training image on every push to refactoring (or a
-# tag), replacing the manual `docker build`/`docker push` in k8s/README.md
-# step 1. Targets refactoring, not main: main is still on the pre-refactor
-# codebase and has no Dockerfile/k8s/ yet.
+# Builds and pushes the training image on every push to main (or a tag),
+# replacing the manual `docker build`/`docker push` in k8s/README.md step 1.
 #
 # Requires two masked/protected CI/CD variables (Settings > CI/CD >
 # Variables), a write_registry-scoped deploy token for
@@ -15,7 +13,7 @@ build-image:
     name: gcr.io/kaniko-project/executor:debug
     entrypoint: [""]
   rules:
-    - if: '$CI_COMMIT_BRANCH == "refactoring"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_TAG'
   variables:
     IMAGE: registry.gitlab.com/ipaluch/hnn
