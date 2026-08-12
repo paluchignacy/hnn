@@ -41,6 +41,9 @@ as legacy defaults in `database.py`).
   symplectic Störmer-Verlet (kick-drift-kick) integrator, fixed step from
   `t_eval`. Used for **both** ground-truth generation and reconstructing
   HNN-predicted trajectories. Replaced `scipy.integrate.solve_ivp(RK45)`.
+  Genuinely symplectic (energy-bounded) only for velocity-independent
+  forces (B=0, what `objective_function`'s E-sweep uses) — see "Known open
+  items" for the B-field instability.
 - `compute_true_hamiltonian`, `decompose_true_hamiltonian` — analytic H from
   (q, p_can); used as training/eval targets.
 - `compute_canonical_momentum` / `compute_mechanical_momentum` /
@@ -106,6 +109,30 @@ Do NOT run flake8, black, pylint, or isort. Use ONLY these exact commands:
 
 Rule: Run these three checks before marking any task as completed.
 
+## Testing
+
+`tests/` — pytest unit tests for `scripts/physics.py` and `scripts/model.py`
+(pure/deterministic: dynamics RHS, the leapfrog integrator, momentum
+conversions, and `HamiltonianNN`'s structural/gradient invariants). No
+tests exercise the full `ml_main`/Optuna training loop — that pipeline
+needs a real (if brief) training run to test meaningfully, which is slow
+and was left out of scope; `tests/test_physics.py` and `tests/test_model.py`
+cover the pieces it's built from.
+
+Setup: `pip install -r requirements.txt -r requirements-dev.txt` (torch
+CPU wheels are enough — install from `https://download.pytorch.org/whl/cpu`
+if the default index pulls CUDA extras and blows disk quota). Run with
+`pytest` (config lives in `pyproject.toml`: `pythonpath = ["scripts"]` so
+`import physics` / `import model` resolve directly, matching how the
+scripts import each other).
+
+`.github/workflows/test.yml` runs `ruff check`, `ruff format --check`,
+`mypy .`, and `pytest` on every push/PR.
+
+`tests/test_physics.py`'s `integrate_leapfrog` tests double as the
+regression coverage for the B-field instability in "Known open items"
+below — read those tests first if that limitation ever gets fixed.
+
 ## Deployment (k8s/)
 
 Helm chart (`k8s/` is the chart root — `Chart.yaml` + `values.yaml` +
@@ -157,6 +184,36 @@ dev-only tool.
 - `gateway_wrapper.py`, `config.py`, `notebooks/submit_example.ipynb` are
   orphaned leftovers from the Dask/MLflow setup — not deleted, not wired
   into anything currently.
+- **`integrate_leapfrog` (`scripts/physics.py`) is unstable for nonzero B**:
+  the kick-drift-kick scheme is only symplectic/energy-bounded for
+  velocity-independent forces. For any nonzero B (velocity-dependent
+  Lorentz force), kinetic energy grows without bound over long
+  integrations or coarse timesteps, even though the true physics conserves
+  it exactly — confirmed against a high-precision RK45 reference in
+  `tests/test_physics.py::test_integrate_leapfrog_kinetic_energy_diverges_for_long_b_field_runs`.
+  Not hit by `objective_function`'s E-sweep (always B=0), but does apply to
+  `live_training_dashboard.py` runs with `--B` nonzero, especially longer
+  `--t-end` or coarser `--timestep` than the documented defaults. Next
+  step: try smaller/adaptive timesteps for B-field runs, or replace the
+  B-field branch with a stable velocity-dependent scheme (e.g. a Boris
+  pusher) — not yet filed as a tracked GitHub issue since `gh` wasn't
+  available in the environment that found this (2026-08-12).
+- **`mypy .` fails on ~22 pre-existing errors**, unrelated to `tests/`
+  (which is fully clean). CI's mypy step (`.github/workflows/test.yml`) is
+  `continue-on-error: true` until this is cleared — flip it back to
+  blocking once fixed. Breakdown:
+  - Missing third-party type stubs for `matplotlib`/`optuna` (cosmetic —
+    fixable with `ignore_missing_imports` overrides in `pyproject.toml`).
+  - A few real `Sequence[float]`/`ndarray` type mismatches and one
+    optimizer-type-narrowing issue in `HNN.py` (cosmetic/minor — no
+    behavior change needed, just tighter local typing).
+  - **One real functional bug**: `live_training_dashboard.py:88` does
+    `train_loss = train(...)`, but `train()` (`HNN.py`) is annotated `->
+    None` and never returns a value — only `test()` does. The live
+    dashboard's "train total loss" curve has therefore always been
+    `None`/broken. Not yet fixed since it changes `live_training_dashboard.py`
+    behavior (found 2026-08-12, flagged rather than fixed alongside the
+    test-suite work).
 
 ## Per-branch context notes
 

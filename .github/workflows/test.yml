@@ -1,0 +1,44 @@
+name: Test
+
+# Lint, type-check, and unit test on every push/PR. Python 3.11 to match
+# the production image (Dockerfile: python:3.11-slim). Installs the CPU
+# build of torch explicitly -- the default PyPI wheel pulls full CUDA
+# dependencies, which is both slow and unnecessary for this test suite.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint (ruff check)
+        run: ruff check .
+
+      - name: Format check (ruff format)
+        run: ruff format --check .
+
+      - name: Type check (mypy)
+        # Non-blocking: ~22 pre-existing errors predate this workflow
+        # (missing third-party stubs, a few real type mismatches in
+        # HNN.py/live_training_dashboard.py). See CLAUDE.md "Known open
+        # items" -- flip this back to blocking once that debt is cleared.
+        continue-on-error: true
+        run: mypy .
+
+      - name: Test (pytest)
+        run: pytest
