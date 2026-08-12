@@ -7,6 +7,7 @@ select = ["E", "F", "W", "I"]
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/imports.py" = ["F401"]
+"scripts/HNN.py" = ["F403", "F405"]
 
 [tool.pylint.main]
 ignore-paths = ["scripts/gateway_wrapper.py", "scripts/config.py", "notebooks"]
