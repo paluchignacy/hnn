@@ -45,8 +45,21 @@ def integrate_leapfrog(
     Hamilton's equations y = (q, p). Requires dynamics_fn(t, y) to return the
     concatenated (dq/dt, dp/dt) and the state to split evenly into q/p halves.
 
-    Unlike RK45, the step is fixed (taken from t_eval) rather than adaptive,
-    but the scheme conserves energy over long trajectories instead of drifting.
+    Unlike RK45, the step is fixed (taken from t_eval) rather than adaptive.
+    For velocity-independent forces (dp/dt depends only on q -- e.g. a
+    uniform E field with B=0, what HNN.objective_function's E-sweep uses)
+    this is a genuine symplectic integrator and holds energy essentially
+    constant over long trajectories instead of drifting.
+
+    KNOWN LIMITATION: for velocity-dependent forces (dp/dt also depends on
+    p/velocity -- any nonzero B, via the v x B Lorentz term) this
+    kick-drift-kick form is NOT symplectic. Kinetic energy grows without
+    bound over long integrations or coarse timesteps, even though the true
+    physics conserves it exactly (a magnetic field does no work). It's
+    accurate for short B-field runs at small timestep (see
+    tests/test_physics.py), but a scheme designed for velocity-dependent
+    forces (e.g. the Boris pusher) would be needed for long-duration or
+    large-|B| trajectories. See CLAUDE.md "Known open items".
     """
     n_steps = len(t_eval)
     half = len(y0) // 2
