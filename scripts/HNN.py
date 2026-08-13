@@ -614,7 +614,14 @@ def ml_main(
     else:
         raise ValueError(f"Unknown optimizer: {optimizer}")
 
-    writer = SummaryWriter(log_dir="/home/jovyan/logs/tb-ele01")
+    run_tag = (
+        f"{timestamp_str}"
+        f"_E{E_field[0]:g}-{E_field[1]:g}-{E_field[2]:g}"
+        f"_B{B_field[0]:g}-{B_field[1]:g}-{B_field[2]:g}"
+        f"_h{hnn_hidden_dim}"
+    )
+    tb_log_root = os.environ.get("HNN_TB_LOG_DIR", "runs")
+    writer = SummaryWriter(log_dir=os.path.join(tb_log_root, run_tag))
     writer.add_graph(model, sample_input.to(device))
 
     training_start_time: float = time.time()
@@ -796,6 +803,7 @@ def ml_main(
         "init_vx": float(init_v[0]),
         "init_vy": float(init_v[1]),
         "init_vz": float(init_v[2]),
+        "run_tag": run_tag,
     }
 
     return result, model
@@ -866,6 +874,8 @@ def objective_function(trial: optuna.trial.Trial) -> float:
             init_vx=result["init_vx"],
             init_vy=result["init_vy"],
             init_vz=result["init_vz"],
+            run_tag=result["run_tag"],
+            trial_number=trial.number,
         )
 
     if len(series_map) > 0:
