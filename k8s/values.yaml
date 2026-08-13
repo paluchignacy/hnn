@@ -1,6 +1,14 @@
 image:
   repository: ghcr.io/paluchignacy/hnn
-  tag: latest
+  # Pinned to an immutable git-sha tag (build.yml pushes one alongside
+  # :latest on every push to main) rather than :latest — :latest makes
+  # Kubernetes default imagePullPolicy to Always, forcing a registry
+  # round-trip on every pod even though the image is already cached
+  # locally on this single-node cluster. Bump via
+  # `helm upgrade --set image.tag=<new-sha>` after each build you want
+  # deployed.
+  tag: 2eccef190739a8d43c7046b9dfd5f8cc3781910d
+  pullPolicy: IfNotPresent
   pullSecretName: hnn-registry-credentials
 
 persistence:
