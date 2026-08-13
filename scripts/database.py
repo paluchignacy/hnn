@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS runs_minimal (
   hamiltonian_loss_weight REAL,
   E_x REAL, E_y REAL, E_z REAL,
   B_x REAL, B_y REAL, B_z REAL,
-  init_vx REAL, init_vy REAL, init_vz REAL
+  init_vx REAL, init_vy REAL, init_vz REAL,
+  run_tag TEXT,
+  trial_number INTEGER
 );
 """
 
@@ -77,6 +79,8 @@ def insert_run_minimal(
     init_vx,
     init_vy,
     init_vz,
+    run_tag,
+    trial_number=None,
     enable_db: bool = True,
 ):
     if not enable_db or os.getenv("HNN_DB_DISABLE") == "1":
@@ -108,6 +112,8 @@ def insert_run_minimal(
         "init_vx": float(init_vx),
         "init_vy": float(init_vy),
         "init_vz": float(init_vz),
+        "run_tag": str(run_tag),
+        "trial_number": int(trial_number) if trial_number is not None else None,
     }
 
     cols = ",".join(row.keys())
