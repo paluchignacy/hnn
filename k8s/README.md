@@ -36,8 +36,13 @@ install time via `helm install -n <namespace> --create-namespace`.
 
 ## values.yaml — key settings
 
-- `image.repository` / `image.tag` / `image.pullSecretName` — where the
-  image comes from and which Secret to pull it with.
+- `image.repository` / `image.tag` / `image.pullPolicy` / `image.pullSecretName`
+  — where the image comes from and which Secret to pull it with. `tag`
+  defaults to an immutable git-sha (not `latest`) with `pullPolicy:
+  IfNotPresent`: `latest` makes Kubernetes default `imagePullPolicy` to
+  `Always`, forcing a registry round-trip on every pod even when the image
+  is already cached on the node. Bump `image.tag` (`helm upgrade --set
+  image.tag=<new-sha>`) after each build you want deployed.
 - `persistence.claimName` / `accessMode` / `storage` — PVC identity and
   size. `ReadWriteOnce`: the training Job and the TensorBoard Deployment
   can only both mount it if the scheduler colocates them on the same node
@@ -73,12 +78,15 @@ install time via `helm install -n <namespace> --create-namespace`.
 
 1. **Build & push the image.** Normally nothing to do here — the
    `.github/workflows/build.yml` GitHub Actions workflow builds and pushes
-   `ghcr.io/paluchignacy/hnn:latest` on every push to `main` (or on a tag).
-   To build/push manually instead (e.g. a different registry/tag via
-   `--set image.repository=...`/`image.tag=...`):
+   both `ghcr.io/paluchignacy/hnn:latest` and
+   `ghcr.io/paluchignacy/hnn:<git-sha>` on every push to `main` (or on a
+   tag). To deploy a given build, point `values.yaml`'s `image.tag` (or
+   `--set image.tag=<sha>`) at its git-sha tag — see the `image.tag` note
+   above for why `latest` is avoided. To build/push manually instead (e.g.
+   a different registry/tag via `--set image.repository=...`/`image.tag=...`):
    ```
-   docker build -t ghcr.io/paluchignacy/hnn:latest .
-   docker push ghcr.io/paluchignacy/hnn:latest
+   docker build -t ghcr.io/paluchignacy/hnn:<tag> .
+   docker push ghcr.io/paluchignacy/hnn:<tag>
    ```
 
 2. **Create the namespace and the image-pull secret.** The namespace must
